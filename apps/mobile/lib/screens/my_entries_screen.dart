@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../text/serbian.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/sync_status_chip.dart';
 
 class MyEntriesScreen extends StatelessWidget {
   const MyEntriesScreen({super.key});
@@ -121,6 +122,7 @@ class MyEntriesScreen extends StatelessWidget {
                                         'The result: ${score.score}',
                                         style: theme.textTheme.bodyLarge,
                                       ),
+                                      PendingSyncBadge(scoreId: score.id),
                                       const SizedBox(height: 4),
                                       Text(
                                         'Sent: ${formatDateAndTime(score.createdAt)}',

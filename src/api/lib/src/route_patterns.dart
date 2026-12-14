@@ -15,6 +15,7 @@ abstract final class RoutePatterns {
   static const score = '/api/scores/:scoreId';
   static const submit = '/api/games/:gameId/scores';
   static const withdraw = '/api/scores/:scoreId/withdraw';
+  static const modify = '/api/scores/:scoreId/modify';
   static const approve = '/api/scores/:scoreId/approve';
   static const reject = '/api/scores/:scoreId/reject';
 
@@ -32,6 +33,7 @@ abstract final class RoutePatterns {
     score,
     submit,
     withdraw,
+    modify,
     approve,
     reject,
   ];

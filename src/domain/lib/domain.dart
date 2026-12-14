@@ -4,6 +4,7 @@ export 'errors.dart';
 export 'user.dart';
 export 'rules.dart';
 export 'repository.dart';
+export 'sync.dart';
 export 'bloc/auth_bloc.dart';
 export 'bloc/games_bloc.dart';
 export 'bloc/leaderboard_bloc.dart';

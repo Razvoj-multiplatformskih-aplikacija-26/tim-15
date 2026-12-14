@@ -15,6 +15,7 @@ abstract final class Endpoints {
   static String score(int id) => '/api/scores/$id';
   static String submit(int gameId) => '/api/games/$gameId/scores';
   static String withdraw(int id) => '/api/scores/$id/withdraw';
+  static String modify(int id) => '/api/scores/$id/modify';
   static String approve(int id) => '/api/scores/$id/approve';
   static String reject(int id) => '/api/scores/$id/reject';
 }

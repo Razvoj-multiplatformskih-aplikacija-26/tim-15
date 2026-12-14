@@ -29,3 +29,5 @@ bool canDecide(ScoreState state) => state == ScoreState.pending;
 
 bool canWithdraw(ScoreState state) =>
     state == ScoreState.pending || state == ScoreState.approved;
+
+bool canModify(ScoreState state) => canWithdraw(state);

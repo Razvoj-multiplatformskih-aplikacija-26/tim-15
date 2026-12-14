@@ -53,6 +53,11 @@ final class ServerRepository implements Repository {
       );
 
   @override
+  Future<Score> modifyScore(int scoreId, int value) async => toDomainScore(
+        await _client.modifyScore(scoreId, value),
+      );
+
+  @override
   Future<void> withdrawScore(int id) => _client.withdrawScore(id);
 
   @override

@@ -5,6 +5,7 @@ import 'package:scoreboard_api_client/scoreboard_api_client.dart';
 import 'package:scoreboard_platform/scoreboard_platform.dart';
 
 import 'app.dart';
+import 'connection_monitor.dart';
 
 const String serverUrl = String.fromEnvironment(
   'SERVER_URL',
@@ -21,10 +22,12 @@ void main() {
   );
   final authRepository = ServerAuthRepository(client);
   auth = AuthBloc(authRepository)..add(const AuthRestore());
+  final connectivity = BackofficeConnectivity(client)..start();
   runApp(
     BackofficeApp(
       auth: auth,
       repository: ServerRepository(client, authRepository),
+      connectivity: connectivity,
     ),
   );
 }

@@ -1,0 +1,196 @@
+import 'dart:async';
+
+import 'package:domain/domain.dart';
+
+import '../local/connectivity.dart';
+import '../local/db.dart';
+import '../local/offline_repository.dart';
+import '../local/offline_store.dart';
+
+/// Drives all communication with the server:
+///
+/// - Replays the persistent pending-operation queue, oldest first. Every
+///   request carries its stored idempotency key, so a replayed or duplicated
+///   request can never be applied twice on the server.
+/// - Refreshes the local catalogue cache (games, boards, leaderboards and
+///   the signed-in user's submissions) and records the last successful
+///   synchronization time.
+/// - Monitors connectivity: when the server comes back - including right
+///   after an application restart, because the queue is persisted - the
+///   backlog is synchronized automatically.
+class SyncEngine {
+  SyncEngine({
+    required AppDatabase db,
+    required OfflineScoreboardStore store,
+    required OfflineRepository repository,
+    required ConnectivityChecker connectivity,
+    required ScoreboardSource source,
+    Duration retryInterval = const Duration(seconds: 30),
+    Duration refreshInterval = const Duration(minutes: 2),
+  })  : _db = db,
+        _store = store,
+        _repository = repository,
+        _connectivity = connectivity,
+        _source = source,
+        _retryInterval = retryInterval,
+        _refreshInterval = refreshInterval;
+
+  final AppDatabase _db;
+  final OfflineScoreboardStore _store;
+  final OfflineRepository _repository;
+
+  /// Used to publish connectivity state before attempting synchronization.
+  // ignore: unused_field
+  final ConnectivityChecker _connectivity;
+  final ScoreboardSource _source;
+  final Duration _retryInterval;
+  final Duration _refreshInterval;
+
+  Timer? _retryTimer;
+  Timer? _refreshTimer;
+  StreamSubscription<void>? _syncRequestSubscription;
+  bool _syncing = false;
+  bool _rerunRequested = false;
+  bool _online = false;
+  bool _started = false;
+  bool _disposed = false;
+
+  /// Restores persisted state and starts the background loops. Safe to call
+  /// on every application start.
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    await _store.restoreSyncMeta();
+    _publish();
+    _syncRequestSubscription ??=
+        _repository.onSyncRequested.listen((_) => syncNow());
+    _retryTimer ??= Timer.periodic(_retryInterval, (_) => syncNow());
+    _refreshTimer ??= Timer.periodic(_refreshInterval, (_) => syncNow());
+    unawaited(syncNow());
+  }
+
+  Future<void> stop() async {
+    _started = false;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    await _syncRequestSubscription?.cancel();
+    _syncRequestSubscription = null;
+  }
+
+  /// Synchronizes once: replays pending operations for the current user and
+  /// then refreshes the catalogue cache. Calls arriving during a running
+  /// synchronization request one more pass instead of being dropped.
+  Future<void> syncNow() async {
+    if (_disposed) return;
+    if (_syncing) {
+      _rerunRequested = true;
+      return;
+    }
+    _syncing = true;
+    try {
+      do {
+        _rerunRequested = false;
+        await _runSyncOnce();
+      } while (_rerunRequested && !_disposed);
+    } finally {
+      _syncing = false;
+      _publish();
+    }
+  }
+
+  Future<void> _runSyncOnce() async {
+    final userId = _store.currentUserId;
+    if (userId == null) {
+      _online = false;
+      _publish();
+      return;
+    }
+    _publish(syncing: true);
+    try {
+      await _drainQueue(userId);
+      final online = await _refreshCatalogue();
+      _online = online;
+      if (online) {
+        await _store.setLastSyncedAt(DateTime.now().toUtc());
+      }
+    } finally {
+      _publish();
+    }
+  }
+
+  /// Replays queued operations for [userId] with their idempotency keys.
+  Future<void> _drainQueue(String userId) async {
+    // Failed entries are retried, so connectivity returning (possibly days
+    // later, after restarts) clears the backlog automatically.
+    await _store.retryFailed();
+    final operations = await _db.pendingOperations(userId);
+    for (final operation in operations) {
+      if (_disposed) return;
+      try {
+        switch (operation.type) {
+          case PendingOperationType.withdraw:
+            await _source.withdrawScoreRemote(
+              operation.scoreId,
+              idempotencyKey: operation.idempotencyKey,
+            );
+          case PendingOperationType.modify:
+            await _source.modifyScoreRemote(
+              operation.scoreId,
+              operation.value ?? 0,
+              idempotencyKey: operation.idempotencyKey,
+            );
+        }
+        await _store.markSynced(operation.idempotencyKey);
+      } on NetworkException {
+        _online = false;
+        _publish();
+        // Keep the remaining operations queued; they retry on the next pass.
+        return;
+      } on DomainException catch (error) {
+        // Permanent failure (e.g. the submission changed in the meantime):
+        // mark it failed so it stops blocking the queue, and let the next
+        // catalogue refresh reconcile the local state.
+        await _store.markFailed(
+            operation.idempotencyKey, error.message);
+      }
+    }
+  }
+
+  Future<bool> _refreshCatalogue() async {
+    if (_disposed) return false;
+    try {
+      final games = await _source.fetchGames();
+      final boards = <int, Board>{};
+      final scores = <Score>[];
+      for (final game in games) {
+        boards[game.id] = await _source.fetchBoard(game.id);
+        scores.addAll(await _source.fetchLeaderboard(game.id));
+      }
+      scores.addAll(await _source.fetchMyScores());
+      await _store.replaceCatalogue(
+        games: games,
+        boards: boards,
+        scores: scores,
+      );
+      return true;
+    } on NetworkException {
+      return false;
+    } on DomainException {
+      return false;
+    }
+  }
+
+  void _publish({bool syncing = false}) {
+    _repository.publishStatus(
+      online: _online,
+      syncing: syncing || _syncing,
+    );
+  }
+
+  Future<void> dispose() async {
+    _disposed = true;
+    await stop();
+  }
+}

@@ -2,12 +2,26 @@ import 'package:relic/relic.dart';
 import 'package:scoreboard_api/scoreboard_api.dart';
 
 import 'package:server/src/app_services.dart';
+import 'package:server/src/db/idempotency_repository.dart';
 import 'package:server/src/http/auth.dart';
 import 'package:server/src/http/error_handling.dart';
 import 'package:server/src/http/server_api_exception.dart';
 
 const _scoreId = IntPathParam(#scoreId);
 const _gameId = IntPathParam(#gameId);
+
+String? idempotencyKeyOf(Request request) {
+  final values = request.headers['idempotency-key'];
+  final value =
+      (values == null || values.isEmpty) ? null : values.first;
+  final trimmed = value?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (trimmed.length > 128) {
+    throw const ServerApiException.validation(
+        'The idempotency key is too long.');
+  }
+  return trimmed;
+}
 
 void registerScoreRoutes(RelicApp app, AppServices services) {
   app.get(RoutePatterns.myScores, (request) async {
@@ -49,8 +63,71 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
   app.post(RoutePatterns.withdraw, (request) async {
     final actor = await requireAuth(request, services);
     final id = request.pathParameters.get(_scoreId);
-    await services.scores.withdraw(actor, id);
-    return Response.noContent();
+    final rawBody = await request.readAsString();
+    final key = idempotencyKeyOf(request);
+    Future<Response> apply() async {
+      await services.scores.withdraw(actor, id);
+      return Response.noContent();
+    }
+
+    if (key == null) return apply();
+    final outcome = await services.idempotency.guard(
+      key,
+      actor.user.id.toString(),
+      IdempotencyRepository.hashBody(rawBody),
+      apply,
+    );
+    if (!outcome.applied) {
+      // Same key and body as an already processed request: report the
+      // original outcome without applying the withdrawal again. A later
+      // withdraw of the same submission (now archived) must still conflict,
+      // so verify the submission really is archived.
+      final score = await services.scores.score(id);
+      if (score == null ||
+          score.state != ScoreStateDto.archived) {
+        throw const ServerApiException.conflict(
+            'This idempotency key was already used, but the request did not '
+            'take effect.');
+      }
+      return Response.noContent();
+    }
+    return outcome.result as Response;
+  });
+
+  app.post(RoutePatterns.modify, (request) async {
+    final actor = await requireAuth(request, services);
+    final id = request.pathParameters.get(_scoreId);
+    final rawBody = await request.readAsString();
+    final body = decodeJsonBody(rawBody);
+    final value = integerBodyValue(body, 'value');
+    if (value == null) {
+      throw const ServerApiException.validation(
+          'The result must be a number.');
+    }
+    final key = idempotencyKeyOf(request);
+    Future<Response> apply() async {
+      final score = await services.scores.modify(actor, id, value);
+      return jsonResponse(score.toJson());
+    }
+
+    if (key == null) return apply();
+    final outcome = await services.idempotency.guard(
+      key,
+      actor.user.id.toString(),
+      IdempotencyRepository.hashBody(rawBody),
+      apply,
+    );
+    if (!outcome.applied) {
+      // Replay of an accepted request: return the current score, which the
+      // first application already updated - never modify it twice.
+      final score = await services.scores.score(id);
+      if (score == null) {
+        throw const ServerApiException.notFound(
+            'The submission does not exist.');
+      }
+      return jsonResponse(score.toJson());
+    }
+    return outcome.result as Response;
   });
 
   app.post(RoutePatterns.approve, (request) async {

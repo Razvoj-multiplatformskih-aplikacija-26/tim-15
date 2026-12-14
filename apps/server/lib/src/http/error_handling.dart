@@ -6,10 +6,16 @@ import 'package:scoreboard_api/scoreboard_api.dart';
 
 import 'package:server/src/http/server_api_exception.dart';
 
+/// Thrown when the same idempotency key is reused with a different request
+/// body. The server rejects the request instead of applying a second effect.
+class IdempotencyMismatchException implements Exception {
+  const IdempotencyMismatchException();
+}
+
 const _corsHeaders = {
   'access-control-allow-origin': ['*'],
   'access-control-allow-methods': ['GET, POST, OPTIONS'],
-  'access-control-allow-headers': ['authorization, content-type'],
+  'access-control-allow-headers': ['authorization, content-type, idempotency-key'],
   'access-control-max-age': ['86400'],
 };
 
@@ -49,6 +55,12 @@ Handler corsAndErrors(Handler next) {
       result = await next(request);
     } on ServerApiException catch (error) {
       return errorResponse(error.status, error.code, error.message);
+    } on IdempotencyMismatchException {
+      return errorResponse(
+        409,
+        ApiErrorCode.conflict,
+        'This idempotency key was already used with a different request.',
+      );
     } on ScoreRangeViolation catch (error) {
       final code = error.value < 0
           ? ApiErrorCode.validation

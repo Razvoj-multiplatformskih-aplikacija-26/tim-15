@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:scoreboard_api/scoreboard_api.dart';
 
 import 'mappers.dart';
+import 'server_auth_repository.dart';
 import 'token_store.dart';
 
 final class ScoreboardApiClient {
@@ -14,12 +15,17 @@ final class ScoreboardApiClient {
     required this._baseUrl,
     required this._tokenStore,
     this._onUnauthorized,
+    this.userStore,
     this.timeout = const Duration(seconds: 15),
   });
 
   final http.Client _http;
   final Uri _baseUrl;
   final TokenStore _tokenStore;
+
+  /// Optional durable fallback used by auth repositories to persist the
+  /// signed-in identity for offline startup.
+  final CachedUserStore? userStore;
   final Duration timeout;
   final void Function()? _onUnauthorized;
   String? _token;
@@ -53,6 +59,10 @@ final class ScoreboardApiClient {
 
   Future<void> logout() =>
       _send<void>('POST', Endpoints.logout());
+
+  /// The token currently in use, for persisting the authenticated identity
+  /// for offline startup.
+  Future<String?> activeToken() => _tokenStore.readToken();
 
   Future<UserDto> me() => _send<UserDto>(
         'GET',
@@ -124,8 +134,32 @@ final class ScoreboardApiClient {
             ScoreDto.fromJson(decoded as Map<String, dynamic>),
       );
 
-  Future<void> withdrawScore(int id) =>
-      _send<void>('POST', Endpoints.withdraw(id));
+  /// Withdraws (archives) a submission. When [idempotencyKey] is provided it
+  /// is sent as the `Idempotency-Key` header so the server can replay the
+  /// safe response of an earlier request with the same key and body instead
+  /// of applying the effect twice.
+  Future<void> withdrawScore(int id, {String? idempotencyKey}) =>
+      _send<void>(
+        'POST',
+        Endpoints.withdraw(id),
+        body: const <String, dynamic>{},
+        idempotencyKey: idempotencyKey,
+      );
+
+  /// Changes the result of an existing submission in place. Also carries an
+  /// [idempotencyKey] so offline retries never apply the change twice.
+  Future<ScoreDto> modifyScore(
+    int id,
+    int value, {
+    String? idempotencyKey,
+  }) =>
+      _send<ScoreDto>(
+        'POST',
+        Endpoints.modify(id),
+        body: {'value': value},
+        idempotencyKey: idempotencyKey,
+        parse: (decoded) => ScoreDto.fromJson(decoded as Map<String, dynamic>),
+      );
 
   Future<void> approveScore(int id) =>
       _send<void>('POST', Endpoints.approve(id));
@@ -142,10 +176,14 @@ final class ScoreboardApiClient {
     Map<String, dynamic>? body,
     bool auth = true,
     bool retried = false,
+    String? idempotencyKey,
     T Function(Object? decoded)? parse,
   }) async {
     final headers = <String, String>{'accept': 'application/json'};
     if (body != null) headers['content-type'] = 'application/json';
+    if (idempotencyKey != null) {
+      headers['idempotency-key'] = idempotencyKey;
+    }
     if (auth) {
       final token = await _resolveToken();
       if (token != null) headers['authorization'] = 'Bearer $token';
@@ -184,6 +222,7 @@ final class ScoreboardApiClient {
         body: body,
         auth: auth,
         retried: true,
+        idempotencyKey: idempotencyKey,
         parse: parse,
       );
     }

@@ -1,0 +1,384 @@
+import 'dart:async';
+
+import 'package:domain/domain.dart';
+import 'package:uuid/uuid.dart';
+
+import 'connectivity.dart';
+import 'db.dart';
+import 'offline_store.dart';
+
+/// The mobile app's primary [Repository].
+///
+/// Read operations are served exclusively from the local Drift cache, which
+/// keeps the overview and detail screens fully offline-capable and reactive.
+/// The offline-capable mutations (withdraw and modify) are stored in the
+/// persistent queue with a unique idempotency key and applied optimistically
+/// to the cache, so the UI reflects them immediately. The [SyncEngine]
+/// replays the queue against the server whenever connectivity returns,
+/// including after an application restart.
+class OfflineRepository implements Repository, ScoreboardCache {
+  OfflineRepository({
+    required AppDatabase db,
+    required OfflineScoreboardStore store,
+    required ConnectivityChecker connectivity,
+    required ScoreboardSource source,
+    Uuid? uuid,
+  })  : _db = db,
+        _store = store,
+        _connectivity = connectivity,
+        _source = source,
+        _uuid = uuid ?? const Uuid();
+
+  final AppDatabase _db;
+  final OfflineScoreboardStore _store;
+  final ConnectivityChecker _connectivity;
+  final ScoreboardSource _source;
+  final Uuid _uuid;
+
+  final _syncRequests = StreamController<void>.broadcast();
+
+  User? _currentUser;
+
+  OfflineScoreboardStore get store => _store;
+
+  /// Fires whenever a queued operation should be synchronized immediately.
+  /// The [SyncEngine] listens to it.
+  Stream<void> get onSyncRequested => _syncRequests.stream;
+
+  /// Queued operations of the signed-in user, for status indicators.
+  Stream<List<PendingOperation>> watchMyPending() {
+    final userId = _currentUser?.id ?? _store.currentUserId;
+    if (userId == null) return Stream.value(const []);
+    return _store.watchPending(userId);
+  }
+
+  /// Id of the signed-in user, for UI ownership checks.
+  String? get currentUserOrNullId => _currentUser?.id ?? _store.currentUserId;
+
+  /// Sets the signed-in user; the user id is embedded into every queued
+  /// operation so operations always stay associated with the right account.
+  void setUser(User? user) {
+    _currentUser = user;
+    unawaited(_store.setUser(user?.id));
+  }
+
+  /// Publishes a connectivity/sync status update to cache observers.
+  void publishStatus({required bool online, bool syncing = false}) {
+    _store.publishStatus(SyncStatus(
+      online: online,
+      lastSyncedAt: _store.lastSyncedAt,
+      syncing: syncing,
+    ));
+  }
+
+// ---------------------------------------------------------------------------
+// Repository reads - served exclusively from the local database
+// ---------------------------------------------------------------------------
+
+  @override
+  User get currentUser {
+    final user = _currentUser;
+    if (user == null) throw StateError('Not signed in.');
+    return user;
+  }
+
+  @override
+  Future<List<Game>> fetchGames() => _db.watchGames().first;
+
+  @override
+  Future<Game> fetchGame(int id) async {
+    final game = await _db.gameById(id);
+    if (game == null) throw NotFoundException('The game does not exist.');
+    return game;
+  }
+
+  @override
+  Future<Board> fetchBoard(int gameId) async {
+    final board = await _db.boardByGameId(gameId);
+    if (board == null) throw NotFoundException('The game does not exist.');
+    return board;
+  }
+
+  @override
+  Future<List<Score>> fetchLeaderboard(int gameId) =>
+      _db.leaderboardOf(gameId);
+
+  @override
+  Future<Score?> fetchScore(int id) => _db.scoreById(id);
+
+  @override
+  Future<List<Score>> fetchMyScores() => _db.myScoresOf(currentUser.id);
+
+  @override
+  Future<List<Score>> fetchAllScores() => _db.allScoresCached();
+
+  @override
+  Future<void> approveScore(int id) async =>
+      throw PermissionDeniedException(
+          'Only administrators can approve submissions.');
+
+  @override
+  Future<void> rejectScore(int id) async =>
+      throw PermissionDeniedException(
+          'Only administrators can reject submissions.');
+
+// ---------------------------------------------------------------------------
+// Mutations
+// ---------------------------------------------------------------------------
+
+  @override
+  Future<Score> submitScore(int gameId, int value) async {
+    if (await _connectivity.isOnline()) {
+      try {
+        final score = await _source.submitScore(gameId, value);
+        await _store.upsertScore(score);
+        return score;
+      } on NetworkException {
+        publishStatus(online: false);
+      }
+    }
+    throw NetworkException(
+        'New submissions require a connection. Withdrawals and result '
+        'changes are stored and synchronized automatically.');
+  }
+
+  @override
+  Future<Score> modifyScore(int scoreId, int value) async {
+    final user = currentUser;
+    final existing = await _db.scoreById(scoreId);
+    if (existing == null) {
+      throw NotFoundException('The submission does not exist.');
+    }
+    if (existing.user.id != user.id) {
+      throw PermissionDeniedException(
+          'You can only modify your own submissions.');
+    }
+    if (!canModify(existing.state)) {
+      throw ConflictException(
+          'This submission can no longer be modified.');
+    }
+
+    final operation = PendingOperation(
+      idempotencyKey: _uuid.v4(),
+      userId: user.id,
+      type: PendingOperationType.modify,
+      scoreId: scoreId,
+      value: value,
+      createdAt: DateTime.now().toUtc(),
+    );
+    await _db.enqueueOperation(operation);
+    // Optimistic local update: the UI reflects the change immediately while
+    // the operation waits in the persistent queue.
+    await _store.applyLocalState(
+      scoreId: scoreId,
+      value: value,
+      lastModified: operation.createdAt,
+    );
+    _syncRequests.add(null);
+    return (await _db.scoreById(scoreId))!;
+  }
+
+  @override
+  Future<void> withdrawScore(int id) async {
+    final user = currentUser;
+    final existing = await _db.scoreById(id);
+    if (existing == null) {
+      throw NotFoundException('The submission does not exist.');
+    }
+    if (existing.user.id != user.id) {
+      throw PermissionDeniedException(
+          'You can only withdraw your own submissions.');
+    }
+    if (!canWithdraw(existing.state)) {
+      throw ConflictException(
+          'This submission can no longer be withdrawn.');
+    }
+
+    final operation = PendingOperation(
+      idempotencyKey: _uuid.v4(),
+      userId: user.id,
+      type: PendingOperationType.withdraw,
+      scoreId: id,
+      createdAt: DateTime.now().toUtc(),
+    );
+    await _db.enqueueOperation(operation);
+    // Optimistic local update: the UI reflects the withdrawal immediately
+    // while the operation waits in the persistent queue.
+    await _store.applyLocalState(
+      scoreId: id,
+      state: ScoreState.archived,
+      lastModified: operation.createdAt,
+    );
+    _syncRequests.add(null);
+  }
+
+// ---------------------------------------------------------------------------
+// ScoreboardCache - delegates to the store
+// ---------------------------------------------------------------------------
+
+  @override
+  Future<CacheState> cacheState() => _store.cacheState();
+
+  @override
+  Stream<List<Game>> watchGames() => _store.watchGames();
+
+  @override
+  Stream<Game?> watchGame(int gameId) => _store.watchGame(gameId);
+
+  @override
+  Stream<Board?> watchBoard(int gameId) => _store.watchBoard(gameId);
+
+  @override
+  Stream<List<Score>> watchLeaderboard(int gameId) =>
+      _store.watchLeaderboard(gameId);
+
+  @override
+  Stream<Score?> watchScore(int scoreId) => _store.watchScore(scoreId);
+
+  @override
+  Stream<List<Score>> watchMyScores(String userId) =>
+      _store.watchMyScores(userId);
+
+  @override
+  Stream<SyncStatus> watchSyncStatus() => _store.watchSyncStatus();
+
+  @override
+  DateTime? get lastSyncedAt => _store.lastSyncedAt;
+
+  @override
+  Future<void> setLastSyncedAt(DateTime time) =>
+      _store.setLastSyncedAt(time);
+
+  @override
+  Future<void> replaceCatalogue({
+    required List<Game> games,
+    required Map<int, Board> boards,
+    required List<Score> scores,
+  }) =>
+      _store.replaceCatalogue(
+          games: games, boards: boards, scores: scores);
+
+  @override
+  Future<void> upsertScore(Score score) => _store.upsertScore(score);
+
+  @override
+  Future<void> applyLocalState({
+    required int scoreId,
+    ScoreState? state,
+    int? value,
+    DateTime? lastModified,
+  }) =>
+      _store.applyLocalState(
+        scoreId: scoreId,
+        state: state,
+        value: value,
+        lastModified: lastModified,
+      );
+
+  @override
+  Future<void> clearUserData() => _store.clearUserData();
+
+  @override
+  Future<void> clearAll() => _store.clearAll();
+
+  Future<void> dispose() async {
+    await _syncRequests.close();
+    await _store.dispose();
+  }
+}
+
+/// The minimal server surface used by [OfflineRepository] and the
+/// [SyncEngine]; implemented by wrapping the API client.
+abstract interface class ScoreboardSource {
+  Future<List<Game>> fetchGames();
+
+  Future<Board> fetchBoard(int gameId);
+
+  Future<List<Score>> fetchLeaderboard(int gameId);
+
+  Future<List<Score>> fetchMyScores();
+
+  Future<Score> submitScore(int gameId, int value);
+
+  /// Remote counterpart of a queued modify operation.
+  Future<void> modifyScoreRemote(int scoreId, int value,
+      {required String idempotencyKey});
+
+  /// Remote counterpart of a queued withdraw operation.
+  Future<void> withdrawScoreRemote(int scoreId,
+      {required String idempotencyKey});
+
+  /// Cheap reachability probe used by the connectivity monitor.
+  Future<bool> probeHealth();
+}
+
+/// The online operations the mobile app performs directly (through the API
+/// client while a connection is available).
+abstract interface class OnlineScoreboardOperations {
+  Future<List<Game>> fetchGames();
+
+  Future<Board> fetchBoard(int gameId);
+
+  Future<List<Score>> fetchLeaderboard(int gameId);
+
+  Future<List<Score>> fetchMyScores();
+
+  Future<Score> submitScore(int gameId, int value);
+
+  Future<void> withdrawScore(int scoreId, {String? idempotencyKey});
+
+  Future<void> modifyScore(int scoreId, int value,
+      {String? idempotencyKey});
+
+  Future<void> health();
+}
+
+/// [ScoreboardSource] backed by the online API client.
+class ApiScoreboardSource implements ScoreboardSource {
+  ApiScoreboardSource({
+    required OnlineScoreboardOperations operations,
+    Duration? probeTimeout,
+  })  : _operations = operations,
+        _probeTimeout = probeTimeout ?? const Duration(seconds: 3);
+
+  final OnlineScoreboardOperations _operations;
+  final Duration _probeTimeout;
+
+  @override
+  Future<List<Game>> fetchGames() => _operations.fetchGames();
+
+  @override
+  Future<Board> fetchBoard(int gameId) => _operations.fetchBoard(gameId);
+
+  @override
+  Future<List<Score>> fetchLeaderboard(int gameId) =>
+      _operations.fetchLeaderboard(gameId);
+
+  @override
+  Future<List<Score>> fetchMyScores() => _operations.fetchMyScores();
+
+  @override
+  Future<Score> submitScore(int gameId, int value) =>
+      _operations.submitScore(gameId, value);
+
+  @override
+  Future<void> modifyScoreRemote(int scoreId, int value,
+          {required String idempotencyKey}) =>
+      _operations.modifyScore(scoreId, value,
+          idempotencyKey: idempotencyKey);
+
+  @override
+  Future<void> withdrawScoreRemote(int scoreId,
+          {required String idempotencyKey}) =>
+      _operations.withdrawScore(scoreId, idempotencyKey: idempotencyKey);
+
+  @override
+  Future<bool> probeHealth() async {
+    try {
+      await _operations.health().timeout(_probeTimeout);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+}

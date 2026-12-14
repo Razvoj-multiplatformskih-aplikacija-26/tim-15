@@ -1,4 +1,4 @@
-# tim-15
+﻿# tim-15
 
 ## Članovi tima
 
@@ -43,5 +43,91 @@ Deo podataka dostupan je svima, bez prijave, i ima smisla za pretraživače. Jav
 
 - **Dart** — domenski kod koji dele sva četiri dela sistema
 - **Flutter** — mobilna aplikacija i backoffice aplikacija
-- **Server** — čuva podatke i proverava pravila
+- **Server** — čuva podatke i proverava pravila (Relic + PostgreSQL)
+- **Drift** — lokalna SQLite baza mobilne aplikacije (offline mód)
 - **Javni veb** — prikazuje sadržaj dostupan pretraživačima
+
+## Pokretanje
+
+Sve package-e objedinjuje Dart workspace (`pubspec.yaml` u korenu), pa je
+dovoljno pokrenuti `dart pub get` (odnosno `flutter pub get`) iz korena
+repozitorijuma.
+
+### Preduslovi
+
+- Dart SDK `^3.13` / Flutter `3.30+`
+- PostgreSQL za server (lokalni ili Docker-compose: `docker compose up -d`)
+- Za server je potreban PostgreSQL (lokalni ili Docker Compose).
+- Testovi mobilne aplikacije koriste pravi SQLite: `sqlite3` Dart paket
+  automatski preuzima nativnu biblioteku (`sqlite3.dll` na Windowsu) pri
+  `dart pub get`, pa nije potrebna dodatna konfiguracija.
+
+### Server
+
+```pwsh
+dart pub get
+dart run --enable-vm-service apps/server/bin/server.dart
+# ili: docker compose up
+```
+
+Integracioni testovi servera pokreću ugrađeni PostgreSQL, bez dodatne
+konfiguracije: `dart test apps/server`.
+
+### Mobilna aplikacija i backoffice
+
+```pwsh
+flutter run -d <device> --dart-define=SERVER_URL=http://<server>:8080   # mobile
+flutter run -d chrome --dart-define=SERVER_URL=http://<server>:8080     # backoffice
+```
+
+URL servera se podešava preko `SERVER_URL` `--dart-define` parametra
+(podrazumevana vrednost: `http://localhost:8080`).
+
+### Testovi
+
+```pwsh
+dart test src/api src/api_client src/domain   # deljeni paketi
+dart test apps/server                          # integracioni testovi servera
+flutter test                                  # iz apps/mobile i apps/backoffice
+```
+
+## Rad bez mreže (mobilna aplikacija)
+
+Mobilna aplikacija je offline klijent:
+
+- **Lokalna SQLite baza (Drift)** čuva keširane igrice, liderboard-e,
+  rezultate i metapodatke sinhronizacije. Pregled igrica i ekran sa liderboard-om
+  čitaju **isključivo** iz lokalne baze i osvežavaju se reaktivnim
+  Stream-ovima čim keš dobije nove podatke.
+- **Offline pokretanje**: poslednja uspešna prijava (korisnik i žeton) čuva
+  se u sigurnosnoj memoriji uređaja (secure storage), pa se aplikacija može
+  покrenuti bez mreže sa runsim korisnikom i keširanim podacima.
+- **Status veze**: traka u zaglavlju prikazuje da li je uređaj povezan,
+  vreme poslednje uspešne sinhronizacije i broj operacija koje čekaju
+  slanje.
+- **Odjava** briše sve korisničke podatke iz keša, ali čuva red operacija
+  za sinhronizaciju; svaka operacija nosi ID korisnika koji ju je kreirao
+  i sinhronizuje se samo kada se taj korisnik ponovo prijavi.
+- **Backoffice** ostaje online-only: kada veza zakaže, prikazuje se
+  obaveštenje da je server nedostupan.
+
+## Sinhronizacija i idempotentnost
+
+- Povlačenje (`withdraw`) i izmena rezultata (`modify`) dostupni su i
+  offline. Operacija se odmah primeni lokalno (UI se osvežava) i upisuje
+  u **trajni red operacija** u SQLite bazi.
+- Svaka operacija dobija **jedinstveni idempotency key** (UUID) koji se šalje
+  kao `Idempotency-Key` zaglavlje uz `POST /api/scores/:id/withdraw` i
+  `POST /api/scores/:id/modify`.
+- Server pamti ključ vezan za korisnika i hash tela zahteva:
+  - ponovljen zahtev sa **istim ključem i istim telom** vraća prvobitni
+    odgovor bez ponovnog efekta;
+  - isti ključ sa **različitim telom** (ili od drugog korisnika) se odbija
+    sa `409 conflict`.
+- `SyncEngine` automatski prazni red kada se veza ponovo uspostavi —
+  uključujući i nakon restarta aplikacije, jer red živi u SQLite bazi.
+  Neuspešne operacije se automatski ponovo pokušavaju; pravila (opseg
+  rezultata, kapacitet liderboard-a) i dalje proverava server, a odbijene
+  operacije se označavaju kao neuspešne i ne blokiraju red.
+- Izmena rezultata menja postojeći upis na licu mesta — ne kreira duplikat
+  upisa, u skladu sa pravilima sistema.

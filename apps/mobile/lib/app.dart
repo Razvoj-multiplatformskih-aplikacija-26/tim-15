@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'local/offline_repository.dart';
+import 'local/offline_scope.dart';
 import 'router.dart';
 import 'theme/theme.dart';
 
@@ -23,20 +25,29 @@ class ScoreboardApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider.value(
       value: auth,
-      child: MaterialApp.router(
-        title: 'Scoreboard',
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        themeMode: ThemeMode.system,
-        locale: locale,
-        supportedLocales: const [locale],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        routerConfig: createRouter(repository, auth: auth),
-      ),
+      child: Builder(builder: (context) {
+        final app = MaterialApp.router(
+          title: 'Scoreboard',
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: ThemeMode.system,
+          locale: locale,
+          supportedLocales: const [locale],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          routerConfig: createRouter(repository, auth: auth),
+        );
+        if (repository is OfflineRepository) {
+          return OfflineScope(
+            offline: repository as OfflineRepository,
+            child: app,
+          );
+        }
+        return app;
+      }),
     );
   }
 }

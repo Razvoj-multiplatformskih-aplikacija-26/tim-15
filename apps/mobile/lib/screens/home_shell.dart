@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/sync_status_chip.dart';
+
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key, required this.shell});
 
@@ -14,6 +16,7 @@ class HomeShell extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Scoreboard'),
         actions: [
+          const SyncStatusChip(),
           Builder(
             builder: (context) {
               final state = context.watch<AuthBloc>().state;

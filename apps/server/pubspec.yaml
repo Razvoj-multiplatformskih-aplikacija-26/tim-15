@@ -9,6 +9,7 @@ resolution: workspace
 
 dependencies:
   bcrypt: ^1.2.0
+  crypto: ^3.0.6
   domain:
     path: ../../src/domain
   postgres: ^3.6.0

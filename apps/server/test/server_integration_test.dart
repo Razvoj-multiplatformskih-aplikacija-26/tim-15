@@ -23,6 +23,7 @@ void main() {
     String path, {
     Object? body,
     String? token,
+    Map<String, String> headers = const {},
   }) async {
     final request = await client.openUrl(
       method,
@@ -33,6 +34,7 @@ void main() {
       request.headers
           .set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }
+    headers.forEach(request.headers.set);
     if (body != null) request.write(jsonEncode(body));
     final response = await request.close();
     final text = await response.transform(const Utf8Decoder()).join();
@@ -64,6 +66,35 @@ void main() {
 
   Map<String, dynamic> errorOf(Map<String, dynamic> response) =>
       response['body'] as Map<String, dynamic>;
+
+  /// Submits a fresh pending score for [token] on the given board, first
+  /// withdrawing any pending submission so the one-pending-per-board rule
+  /// never interferes.
+  Future<int> pendingSubmissionOf(
+      String token, int gameId, int value) async {
+    final mine = await request('GET', '/api/scores/me', token: token);
+    for (final entry in mine['body'] as List<dynamic>) {
+      final score = entry as Map<String, dynamic>;
+      if (score['state'] != 'pending') continue;
+      final board = score['board'] as Map<String, dynamic>;
+      final game = board['game'] as Map<String, dynamic>;
+      if (game['id'] != gameId) continue;
+      final withdraw = await request(
+        'POST',
+        '/api/scores/${score['id']}/withdraw',
+        token: token,
+      );
+      expect(withdraw['status'], 204, reason: '${withdraw['body']}');
+    }
+    final submitted = await request(
+      'POST',
+      '/api/games/$gameId/scores',
+      body: {'value': value},
+      token: token,
+    );
+    expect(submitted['status'], 201, reason: '${submitted['body']}');
+    return (submitted['body'] as Map<String, dynamic>)['id'] as int;
+  }
 
   Future<Map<String, dynamic>> myPendingScore(String token) async {
     final mine = await request('GET', '/api/scores/me', token: token);
@@ -162,7 +193,7 @@ void main() {
     expect(response['headers']['access-control-allow-methods'],
         ['GET, POST, OPTIONS']);
     expect(response['headers']['access-control-allow-headers'],
-        ['authorization, content-type']);
+        ['authorization, content-type, idempotency-key']);
   });
 
   test('requests without a session are rejected', () async {
@@ -421,6 +452,225 @@ void main() {
     expect(logout['status'], 204);
     final after = await request('GET', '/api/auth/me', token: token);
     expect(after['status'], 401);
+  });
+
+  test('owner can modify a pending submission', () async {
+    final masaToken = await login('masa');
+    final submitted = await request(
+      'POST',
+      '/api/games/$tetrisId/scores',
+      body: {'value': 8000},
+      token: masaToken,
+    );
+    expect(submitted['status'], 201, reason: '${submitted['body']}');
+    final scoreId = (submitted['body'] as Map<String, dynamic>)['id'] as int;
+
+    final modified = await request(
+      'POST',
+      '/api/scores/$scoreId/modify',
+      body: {'value': 8500},
+      token: masaToken,
+    );
+    expect(modified['status'], 200, reason: '${modified['body']}');
+    final scoreBody = modified['body'] as Map<String, dynamic>;
+    expect(scoreBody['value'], 8500);
+    expect(scoreBody['state'], 'pending');
+
+    // The modification replaces the value in place; there is still exactly
+    // one submission for this board and user.
+    final mine = await request('GET', '/api/scores/me', token: masaToken);
+    final tetrisSubmissions =
+        (mine['body'] as List<dynamic>)
+            .where((score) =>
+                (score as Map<String, dynamic>)['value'] == 8500)
+            .toList();
+    expect(tetrisSubmissions, hasLength(1));
+  });
+
+  test('modify rejects out of range and capacity violating values',
+      () async {
+    final masaToken = await login('masa');
+    final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 7000);
+
+    final tooBig = await request(
+      'POST',
+      '/api/scores/$scoreId/modify',
+      body: {'value': 20001},
+      token: masaToken,
+    );
+    expect(tooBig['status'], 422);
+    expect(errorOf(tooBig)['code'], 'score_over_limit');
+
+    final negative = await request(
+      'POST',
+      '/api/scores/$scoreId/modify',
+      body: {'value': -5},
+      token: masaToken,
+    );
+    expect(negative['status'], 422);
+    expect(errorOf(negative)['code'], 'validation_failed');
+  });
+
+  test('other users cannot modify my score', () async {
+    final masaToken = await login('masa');
+    final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 6000);
+    final other = await login('tara');
+    final response = await request(
+      'POST',
+      '/api/scores/$scoreId/modify',
+      body: {'value': 9999},
+      token: other,
+    );
+    expect(response['status'], 403);
+    expect(errorOf(response)['code'], 'forbidden');
+  });
+
+  test('modify rejects archived submissions', () async {
+    final masaToken = await login('masa');
+    final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 5000);
+    final withdrawn = await request(
+      'POST',
+      '/api/scores/$scoreId/withdraw',
+      token: masaToken,
+    );
+    expect(withdrawn['status'], 204);
+
+    final response = await request(
+      'POST',
+      '/api/scores/$scoreId/modify',
+      body: {'value': 5100},
+      token: masaToken,
+    );
+    expect(response['status'], 409);
+    expect(errorOf(response)['code'], 'conflict');
+  });
+
+  group('idempotent score operations', () {
+    test('replaying a withdraw with the same key has no extra effect',
+        () async {
+      final masaToken = await login('masa');
+      final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4900);
+      const key = 'test-withdraw-key-1';
+      final headers = {'idempotency-key': key};
+
+      final first = await request(
+        'POST',
+        '/api/scores/$scoreId/withdraw',
+        body: const <String, dynamic>{},
+        token: masaToken,
+        headers: headers,
+      );
+      expect(first['status'], 204);
+
+      // The replay returns the original outcome instead of conflicting with
+      // the archived state.
+      final replay = await request(
+        'POST',
+        '/api/scores/$scoreId/withdraw',
+        body: const <String, dynamic>{},
+        token: masaToken,
+        headers: headers,
+      );
+      expect(replay['status'], 204);
+
+      // A later, non-idempotent withdrawal of the same score still fails,
+      // proving the effect was applied only once.
+      final plain = await request(
+        'POST',
+        '/api/scores/$scoreId/withdraw',
+        token: masaToken,
+      );
+      expect(plain['status'], 409);
+    });
+
+    test('reusing a key with a different body is rejected', () async {
+      final masaToken = await login('masa');
+      final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4800);
+      const key = 'test-modify-key-2';
+      final headers = {'idempotency-key': key};
+
+      final first = await request(
+        'POST',
+        '/api/scores/$scoreId/modify',
+        body: {'value': 4000},
+        token: masaToken,
+        headers: headers,
+      );
+      expect(first['status'], 200);
+
+      final sameBodyReplay = await request(
+        'POST',
+        '/api/scores/$scoreId/modify',
+        body: {'value': 4000},
+        token: masaToken,
+        headers: headers,
+      );
+      expect(sameBodyReplay['status'], 200);
+      expect((sameBodyReplay['body'] as Map<String, dynamic>)['value'], 4000);
+
+      final mismatch = await request(
+        'POST',
+        '/api/scores/$scoreId/modify',
+        body: {'value': 4100},
+        token: masaToken,
+        headers: headers,
+      );
+      expect(mismatch['status'], 409);
+      expect(errorOf(mismatch)['code'], 'conflict');
+    });
+
+    test('a key cannot be reused by a different user', () async {
+      const key = 'test-key-3';
+      final masaToken = await login('masa');
+      final scoreId = await pendingSubmissionOf(masaToken, cs2Id, 4);
+
+      final first = await request(
+        'POST',
+        '/api/scores/$scoreId/modify',
+        body: {'value': 3},
+        token: masaToken,
+        headers: {'idempotency-key': key},
+      );
+      expect(first['status'], 200);
+
+      final stolen = await request(
+        'POST',
+        '/api/scores/$scoreId/modify',
+        body: {'value': 3},
+        token: await login('tara'),
+        headers: {'idempotency-key': key},
+      );
+      expect(stolen['status'], 409);
+    });
+
+    test('a failed operation releases its key for a corrected retry',
+        () async {
+      final masaToken = await login('masa');
+      final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4700);
+      const key = 'test-release-key';
+
+      // Withdrawal is rejected because masa does not own this score...
+      final other = await login('tara');
+      final rejected = await request(
+        'POST',
+        '/api/scores/$scoreId/withdraw',
+        body: const <String, dynamic>{},
+        token: other,
+        headers: {'idempotency-key': key},
+      );
+      expect(rejected['status'], 403);
+
+      // ...so the key was not consumed and masa can apply it to her own
+      // submission with a different body without hitting a replay.
+      final own = await request(
+        'POST',
+        '/api/scores/$scoreId/withdraw',
+        body: const <String, dynamic>{},
+        token: masaToken,
+        headers: {'idempotency-key': key},
+      );
+      expect(own['status'], 204);
+    });
   });
 
   test('unknown routes return 404', () async {

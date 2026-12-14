@@ -77,6 +77,19 @@ const List<Migration> migrations = [
     ALTER TABLE boards DROP COLUMN limit_value;
     ''',
   ),
+  Migration(
+    3,
+    'Idempotency keys for offline score operations',
+    '''
+    CREATE TABLE idempotency_keys (
+      idempotency_key TEXT PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+      request_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX idx_idempotency_user ON idempotency_keys (user_id);
+    ''',
+  ),
 ];
 
 Future<void> runMigrations(Database db) async {

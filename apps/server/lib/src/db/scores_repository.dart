@@ -167,8 +167,90 @@ final class ScoresRepository {
         return dto;
       });
 
-  Future<void> withdraw(AuthenticatedUser actor, int scoreId) =>
+  /// Changes the result of an existing submission in place.
+  ///
+  /// Rules mirror the ones enforced when the submission was created: only
+  /// the owner may modify it, only while it can still be withdrawn
+  /// (pending or approved), the value must stay within the board maximum
+  /// and, for capacity-limited boards, the new value must still rank among
+  /// the top results.
+  Future<ScoreDto> modify(AuthenticatedUser actor, int scoreId, int value) =>
       _db.tx((session) async {
+        final rows = await session.execute(
+          'SELECT s.id, s.state, s.user_id, s.board_id, s.value, '
+          'b.max_score, b.capacity, g.name AS game_name FROM scores s '
+          'JOIN boards b ON b.id = s.board_id '
+          'JOIN games g ON g.id = b.game_id '
+          'WHERE s.id = \$1 FOR UPDATE OF s',
+          parameters: [scoreId],
+        );
+        if (rows.isEmpty) {
+          throw NotFoundException('The submission does not exist.');
+        }
+        final row = rows.first.toColumnMap();
+        final owner = row['user_id'] as int;
+        if (!actor.isAdmin && owner != actor.user.id) {
+          throw PermissionDeniedException(
+            'You can only modify your own submissions.',
+          );
+        }
+        final state = _state(row['state'] as String);
+        if (!canModify(state)) {
+          throw ConflictException(
+              'This submission can no longer be modified.');
+        }
+
+        final boardId = row['board_id'] as int;
+        final maxValue = row['max_score'] as int;
+        final capacity = row['capacity'] as int;
+        final gameName = row['game_name'] as String;
+
+        final valueProblem = validateScoreValue(value: value, maxScore: maxValue);
+        if (valueProblem != null) {
+          throw ScoreRangeViolation(
+            message: valueProblem,
+            value: value,
+            maxScore: maxValue,
+          );
+        }
+
+        final competitors = await session.execute(
+          'SELECT value FROM scores WHERE board_id = \$1 '
+          'AND (user_id <> \$3 OR id = \$2) '
+          'AND state IN (\'approved\', \'pending\') '
+          'ORDER BY value DESC',
+          parameters: [boardId, scoreId, owner],
+        );
+        if (!ranksInTopResults(
+          value: value,
+          rankedValues: competitors
+              .map((r) => r.toColumnMap()['value'] as int),
+          capacity: capacity,
+        )) {
+          throw LeaderboardCapacityViolation(
+            message: leaderboardCapacityMessage(
+              gameName: gameName,
+              value: value,
+              capacity: capacity,
+            ),
+            gameName: gameName,
+            value: value,
+            capacity: capacity,
+          );
+        }
+
+        await session.execute(
+          'UPDATE scores SET value = \$1, last_modified = now() '
+          'WHERE id = \$2',
+          parameters: [value, scoreId],
+        );
+        final dto = await _scoreDtoById(session, scoreId);
+        if (dto == null) throw StateError('Failed to read modified score.');
+        return dto;
+      });
+
+  Future<void> withdraw(AuthenticatedUser actor, int scoreId) =>
+    _db.tx((session) async {
         final rows = await session.execute(
           'SELECT s.id, s.state, s.user_id FROM scores s '
           'WHERE s.id = \$1 FOR UPDATE OF s',

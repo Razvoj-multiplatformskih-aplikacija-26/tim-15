@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:bloc/bloc.dart';
 
 import 'package:domain/board.dart';
 import 'package:domain/errors.dart';
 import 'package:domain/repository.dart';
+import 'package:domain/rules.dart';
+import 'package:domain/sync.dart';
 
 sealed class MyEntriesEvent {
   const MyEntriesEvent();
@@ -79,6 +83,20 @@ class MyEntriesReject extends MyEntriesEvent {
   final int scoreId;
 }
 
+class MyEntriesModify extends MyEntriesEvent {
+  const MyEntriesModify(this.scoreId, this.value);
+
+  final int scoreId;
+  final int value;
+}
+
+/// Internal: a change in the locally cached submissions.
+class _MyScoresCacheUpdated extends MyEntriesEvent {
+  const _MyScoresCacheUpdated(this.scores);
+
+  final List<Score> scores;
+}
+
 class MyEntriesBloc extends Bloc<MyEntriesEvent, MyEntriesState> {
   MyEntriesBloc(this._repository) : super(const MyEntriesInitial()) {
     on<MyEntriesLoad>(_onLoad);
@@ -86,11 +104,38 @@ class MyEntriesBloc extends Bloc<MyEntriesEvent, MyEntriesState> {
     on<MyEntriesWithdraw>(_onWithdraw);
     on<MyEntriesApprove>(_onApprove);
     on<MyEntriesReject>(_onReject);
+    on<MyEntriesModify>(_onModify);
+    on<_MyScoresCacheUpdated>((event, emit) {
+      if (state is MyEntriesWithScores) {
+        emit(MyEntriesLoaded(event.scores));
+      }
+    });
   }
 
   final Repository _repository;
+  StreamSubscription<List<Score>>? _myScoresSubscription;
+
+  ScoreboardCache? get _cache =>
+      _repository is ScoreboardCache ? _repository as ScoreboardCache : null;
+
+  String? get _currentUserId {
+    try {
+      return _repository.currentUser.id;
+    } on Object {
+      return null;
+    }
+  }
 
   Future<void> _onLoad(MyEntriesLoad event, Emitter<MyEntriesState> emit) async {
+    final cache = _cache;
+    final userId = _currentUserId;
+    if (cache != null && userId != null) {
+      await _myScoresSubscription?.cancel();
+      _myScoresSubscription = cache.watchMyScores(userId).listen(
+          // Cache updates are replayed as events so they can be emitted
+          // safely after the load handler completed.
+          (scores) => add(_MyScoresCacheUpdated(scores)));
+    }
     emit(const MyEntriesLoading());
     try {
       final scores = await _repository.fetchMyScores();
@@ -151,5 +196,35 @@ class MyEntriesBloc extends Bloc<MyEntriesEvent, MyEntriesState> {
     } catch (error) {
       emit(MyEntriesError(error.toString()));
     }
+  }
+
+  Future<void> _onModify(MyEntriesModify event, Emitter<MyEntriesState> emit) async {
+    final current = state;
+    if (current is! MyEntriesWithScores) return;
+    final target =
+        current.scores.where((score) => score.id == event.scoreId);
+    if (target.isEmpty) return;
+    final valueProblem = validateScoreValue(
+      value: event.value,
+      maxScore: target.first.board.maxScore,
+    );
+    if (valueProblem != null) {
+      emit(MyEntriesError(valueProblem));
+      return;
+    }
+    try {
+      await _repository.modifyScore(event.scoreId, event.value);
+      emit(MyEntriesLoaded(List<Score>.from(current.scores)));
+    } on DomainException catch (error) {
+      emit(MyEntriesError(error.message));
+    } catch (error) {
+      emit(MyEntriesError(error.toString()));
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    await _myScoresSubscription?.cancel();
+    return super.close();
   }
 }

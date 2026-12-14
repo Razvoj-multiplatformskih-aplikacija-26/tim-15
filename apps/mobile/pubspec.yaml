@@ -16,6 +16,8 @@ dependencies:
     path: ../../src/domain
   flutter_localizations:
     sdk: flutter
+  scoreboard_api:
+    path: ../../src/api
   scoreboard_api_client:
     path: ../../src/api_client
   scoreboard_platform:
@@ -25,12 +27,20 @@ dependencies:
   google_fonts: ^6.2.1
   http: ^1.5.0
   flutter_bloc: ^9.1.1
+  drift: ^2.36.0
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  uuid: ^4.7.0
+  sqlite3_flutter_libs: ^0.6.0+eol
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   flutter_native_splash: ^2.4.6
+  build_runner: ^2.17.1
+  drift_dev: ^2.36.0
+  sqlite3: ^3.9.3
 
 flutter:
   uses-material-design: true

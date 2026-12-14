@@ -1,9 +1,12 @@
 import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../local/offline_scope.dart';
 import '../text/serbian.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/sync_status_chip.dart';
 
 class EntryDetailScreen extends StatelessWidget {
   const EntryDetailScreen({super.key, required this.entryId});
@@ -34,6 +37,46 @@ class EntryDetailScreen extends StatelessWidget {
       context
           .read<ScoreDetailBloc>()
           .add(const ScoreDetailWithdraw());
+    }
+  }
+
+  Future<void> _modify(BuildContext context, Score score) async {
+    final controller =
+        TextEditingController(text: '${score.score}');
+    final newValue = await showDialog<int?>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Modify Result'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: 'New result',
+            helperText:
+                'Maximum: ${score.board.maxScore}',
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+                dialogContext, int.tryParse(controller.text)),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+
+    if (newValue != null && context.mounted) {
+      context
+          .read<ScoreDetailBloc>()
+          .add(ScoreDetailModify(newValue));
     }
   }
 
@@ -77,6 +120,9 @@ class EntryDetailScreen extends StatelessWidget {
           final canWithdraw = state is ScoreDetailLoaded &&
               score.state != ScoreState.archived &&
               score.state != ScoreState.rejected;
+          final offline = OfflineScope.of(context);
+          final ownsScore = offline == null ||
+              score.user.id == offline.currentUserOrNullId;
 
           return Scaffold(
             appBar: AppBar(title: const Text('Submission details')),
@@ -121,7 +167,13 @@ class EntryDetailScreen extends StatelessWidget {
                           ListTile(
                             leading: const Icon(Icons.info_outline),
                             title: const Text('Status'),
-                            trailing: StatusBadge(state: score.state),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PendingSyncBadge(scoreId: score.id),
+                                StatusBadge(state: score.state),
+                              ],
+                            ),
                           ),
                           const Divider(height: 1),
                           ListTile(
@@ -150,13 +202,29 @@ class EntryDetailScreen extends StatelessWidget {
                       heightFactor: 1,
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 720),
-                        child: OutlinedButton.icon(
-                          onPressed: () => _withdraw(context),
-                          icon: const Icon(Icons.close),
-                          label: const Text('Withdraw Score'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: theme.colorScheme.error,
-                          ),
+                        child: Row(
+                          children: [
+                            if (ownsScore)
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _modify(context, score),
+                                  icon: const Icon(Icons.edit),
+                                  label: const Text('Modify Result'),
+                                ),
+                              ),
+                            if (ownsScore) const SizedBox(width: 12),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _withdraw(context),
+                                icon: const Icon(Icons.close),
+                                label: const Text('Withdraw Score'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor:
+                                      theme.colorScheme.error,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

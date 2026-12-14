@@ -4,6 +4,7 @@ import 'package:scoreboard_api/scoreboard_api.dart';
 import 'package:server/src/app_services.dart';
 import 'package:server/src/config.dart';
 import 'package:server/src/db/database.dart';
+import 'package:server/src/db/idempotency_repository.dart';
 import 'package:server/src/db/scores_repository.dart';
 import 'package:server/src/db/sessions_repository.dart';
 import 'package:server/src/db/users_repository.dart';
@@ -18,6 +19,7 @@ RelicApp createApp(Database database, Config config) {
     users: UsersRepository(database),
     sessions: SessionsRepository(database),
     sessionTtlSeconds: config.sessionTtl.inSeconds,
+    idempotency: IdempotencyRepository(database),
   );
 
   final app = RelicApp()..use('/', corsAndErrors);
