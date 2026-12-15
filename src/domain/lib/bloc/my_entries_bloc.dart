@@ -135,6 +135,10 @@ class MyEntriesBloc extends Bloc<MyEntriesEvent, MyEntriesState> {
           // Cache updates are replayed as events so they can be emitted
           // safely after the load handler completed.
           (scores) => add(_MyScoresCacheUpdated(scores)));
+      // With the offline repository the entries come exclusively from the
+      // local cache.
+      emit(MyEntriesLoaded(await _repository.fetchMyScores()));
+      return;
     }
     emit(const MyEntriesLoading());
     try {

@@ -44,6 +44,12 @@ const _guest = User(id: '1', username: 'gost', role: Role.guest);
 class RecordingSource implements ScoreboardSource {
   final withdrawCalls = <(int, String)>[];
   final modifyCalls = <(int, int, String)>[];
+  final submitCalls = <(int, int, String?)>[];
+
+  /// Submissions the fake "server" accepted; returned by fetchMyScores so
+  /// catalogue refreshes keep them, mirroring the real server.
+  final serverSubmissions = <Score>[];
+
   bool failWithNetwork = false;
   DomainException? failWithError;
 
@@ -78,12 +84,22 @@ class RecordingSource implements ScoreboardSource {
     if (failWithNetwork) throw NetworkException('offline');
     return [
       score(11, boardId: 10, value: 12, state: ScoreState.pending),
+      ...serverSubmissions,
     ];
   }
 
   @override
-  Future<Score> submitScore(int gameId, int value) async =>
-      score(99, boardId: gameId * 10, gameId: gameId, value: value);
+  Future<Score> submitScore(int gameId, int value,
+      {String? idempotencyKey}) async {
+    submitCalls.add((gameId, value, idempotencyKey));
+    if (failWithNetwork) throw NetworkException('offline');
+    if (failWithError != null) throw failWithError!;
+    final id = 500 + serverSubmissions.length;
+    final created = score(id,
+        boardId: gameId * 10, gameId: gameId, value: value);
+    serverSubmissions.add(created);
+    return created;
+  }
 
   @override
   Future<void> modifyScoreRemote(int scoreId, int value,
@@ -122,8 +138,9 @@ class FakeOperations implements OnlineScoreboardOperations {
   Future<List<Score>> fetchMyScores() => source.fetchMyScores();
 
   @override
-  Future<Score> submitScore(int gameId, int value) =>
-      source.submitScore(gameId, value);
+  Future<Score> submitScore(int gameId, int value,
+          {String? idempotencyKey}) =>
+      source.submitScore(gameId, value, idempotencyKey: idempotencyKey);
 
   @override
   Future<void> withdrawScore(int scoreId, {String? idempotencyKey}) =>

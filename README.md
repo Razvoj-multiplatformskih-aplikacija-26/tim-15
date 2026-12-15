@@ -113,12 +113,14 @@ Mobilna aplikacija je offline klijent:
 
 ## Sinhronizacija i idempotentnost
 
-- Povlačenje (`withdraw`) i izmena rezultata (`modify`) dostupni su i
-  offline. Operacija se odmah primeni lokalno (UI se osvežava) i upisuje
-  u **trajni red operacija** u SQLite bazi.
+- Slanje novog rezultata, povlačenje (`withdraw`) i izmena rezultata
+  (`modify`) dostupni su i offline. Operacija se odmah primeni lokalno (UI
+  se osvežava) i upisuje u **trajni red operacija** u SQLite bazi; novo
+  slanje se prikazuje pod privremenom (negativnom) lokalnom oznakom dok se
+  ne sinhronizuje.
 - Svaka operacija dobija **jedinstveni idempotency key** (UUID) koji se šalje
-  kao `Idempotency-Key` zaglavlje uz `POST /api/scores/:id/withdraw` i
-  `POST /api/scores/:id/modify`.
+  kao `Idempotency-Key` zaglavlje uz `POST /api/games/:gameId/scores`,
+  `POST /api/scores/:id/withdraw` i `POST /api/scores/:id/modify`.
 - Server pamti ključ vezan za korisnika i hash tela zahteva:
   - ponovljen zahtev sa **istim ključem i istim telom** vraća prvobitni
     odgovor bez ponovnog efekta;

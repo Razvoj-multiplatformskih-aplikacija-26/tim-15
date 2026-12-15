@@ -14,6 +14,9 @@ class CachedGames extends Table {
   TextColumn get name => text()();
   TextColumn get genre => text()();
   IntColumn get releaseDateMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }
 
 /// Denormalised board + game so a board row is self-contained.
@@ -25,6 +28,9 @@ class CachedBoards extends Table {
   TextColumn get gameName => text()();
   TextColumn get gameGenre => text()();
   IntColumn get gameReleaseDateMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }
 
 /// Every score the client knows about (leaderboards and own submissions).
@@ -39,6 +45,9 @@ class CachedScores extends Table {
   TextColumn get state => text()();
   IntColumn get createdAtMs => integer()();
   IntColumn get lastModifiedMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }
 
 /// Key/value metadata such as the last successful synchronization time.
@@ -50,6 +59,9 @@ class CachedScores extends Table {
 class CachedMeta extends Table {
   TextColumn get key => text()();
   TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
 }
 
 /// Persistent queue of score operations that still have to reach the
@@ -70,6 +82,10 @@ class CachedOperations extends Table {
   IntColumn get createdAtMs => integer()();
   TextColumn get syncState => text().withDefault(const Constant('pending'))();
   TextColumn get lastError => text().nullable()();
+
+  /// Game of a queued submission; the score row itself does not exist
+  /// server-side until the operation is synchronized.
+  IntColumn get gameId => integer().nullable()();
 }
 
 @DriftDatabase(
@@ -81,7 +97,64 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.local() : super(_openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 3;
+
+  /// Version 1 created the cache tables without primary keys, which let
+  /// every synchronization insert duplicate rows; version 3 adds the game
+  /// of queued submissions to the operation queue. Cache content is derived
+  /// from the server and is rebuilt on the next sync, while the queued
+  /// operations are carried over to the rebuilt schema.
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (migrator, from, to) async {
+          if (from >= 3) return;
+          // Read the queue before any schema change; older schema versions
+          // do not have the game_id column yet.
+          final queueRows = await (customSelect(
+            'SELECT idempotency_key, user_id, type, score_id, value, '
+            'created_at_ms, sync_state, last_error FROM cached_operations',
+          )).get();
+          if (from < 2) {
+            // Version 1 shipped its index outside the drift schema
+            // metadata, so drop it explicitly before recreating the table.
+            await customStatement('DROP INDEX IF EXISTS idx_meta_key');
+            for (final entity in <DatabaseSchemaEntity>[
+              cachedScores,
+              cachedBoards,
+              cachedGames,
+              cachedMeta,
+            ]) {
+              await migrator.drop(entity);
+            }
+            await migrator.create(cachedGames);
+            await migrator.create(cachedBoards);
+            await migrator.create(cachedScores);
+            await migrator.create(cachedMeta);
+            await customStatement(
+                'CREATE UNIQUE INDEX IF NOT EXISTS idx_meta_key '
+                'ON cached_meta ("key")');
+          }
+          await migrator.addColumn(
+              cachedOperations, cachedOperations.gameId);
+          final operations = [
+            for (final row in queueRows)
+              CachedOperation(
+                idempotencyKey: row.read<String>('idempotency_key'),
+                userId: row.read<String>('user_id'),
+                type: row.read<String>('type'),
+                scoreId: row.read<int>('score_id'),
+                value: row.readNullable<int>('value'),
+                createdAtMs: row.read<int>('created_at_ms'),
+                syncState: row.read<String>('sync_state'),
+                lastError: row.readNullable<String>('last_error'),
+              ),
+          ];
+          await batch((batch) {
+            batch.insertAll(cachedOperations, operations,
+                mode: InsertMode.insertOrIgnore);
+          });
+        },
+      );
 
   static QueryExecutor _openConnection() => LazyDatabase(() async {
         final dir = await getApplicationDocumentsDirectory();
@@ -183,6 +256,14 @@ class AppDatabase extends _$AppDatabase {
     required List<Score> scores,
   }) =>
       transaction(() async {
+        // The server catalogue is authoritative: scores that no longer
+        // exist on the server (including stale rows from previous
+        // accounts) must not survive a refresh. Negative ids are local
+        // placeholders for submissions still waiting in the queue and are
+        // kept until they are synchronized.
+        await (delete(cachedScores)
+              ..where((row) => row.id.isBiggerOrEqualValue(0)))
+            .go();
         await delete(cachedGames).go();
         await delete(cachedBoards).go();
         await batch((batch) {
@@ -217,6 +298,10 @@ class AppDatabase extends _$AppDatabase {
           ..where((row) => row.id.equals(scoreId)))
         .write(companion);
   }
+
+  /// Removes a locally queued submission placeholder.
+  Future<void> deleteScoreRow(int scoreId) =>
+      (delete(cachedScores)..where((row) => row.id.equals(scoreId))).go();
 
   Future<void> clearUserData() async {
     await delete(cachedScores).go();
@@ -358,17 +443,21 @@ class AppDatabase extends _$AppDatabase {
         createdAtMs: operation.createdAt.millisecondsSinceEpoch,
         syncState: 'pending',
         lastError: null,
+        gameId: operation.gameId,
       );
 
   PendingOperation operationFromRow(CachedOperation row) =>
       PendingOperation(
         idempotencyKey: row.idempotencyKey,
         userId: row.userId,
-        type: row.type == 'modify'
-            ? PendingOperationType.modify
-            : PendingOperationType.withdraw,
+        type: switch (row.type) {
+          'modify' => PendingOperationType.modify,
+          'submit' => PendingOperationType.submit,
+          _ => PendingOperationType.withdraw,
+        },
         scoreId: row.scoreId,
         value: row.value,
+        gameId: row.gameId,
         createdAt: DateTime.fromMillisecondsSinceEpoch(row.createdAtMs),
       );
 
@@ -383,8 +472,11 @@ class AppDatabase extends _$AppDatabase {
               ), target: [cachedOperations.idempotencyKey]));
 
   Future<List<PendingOperation>> pendingOperations([String? userId]) async {
+    // Only genuinely pending operations are replayed; permanently failed
+    // ones (rejected by the server rules) stay out of the queue and are
+    // surfaced separately via failedCount.
     final query = select(cachedOperations)
-      ..where((row) => row.syncState.isIn(<String>['pending', 'failed']));
+      ..where((row) => row.syncState.equals('pending'));
     if (userId != null) {
       query.where((row) => row.userId.equals(userId));
     }
@@ -415,14 +507,6 @@ class AppDatabase extends _$AppDatabase {
           .write(CachedOperationsCompanion(
         syncState: const Value('failed'),
         lastError: Value(message),
-      ));
-
-  Future<void> resetFailedOperations() =>
-      (update(cachedOperations)
-            ..where((row) => row.syncState.equals('failed')))
-          .write(const CachedOperationsCompanion(
-        syncState: Value('pending'),
-        lastError: Value<String?>(null),
       ));
 
   Future<int> failedOperationCount([String? userId]) async {

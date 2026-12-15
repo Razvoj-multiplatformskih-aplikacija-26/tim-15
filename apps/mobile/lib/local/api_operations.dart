@@ -28,8 +28,11 @@ class ApiClientOperations implements OnlineScoreboardOperations {
       _client.myScores().then((scores) => scores.map(toDomainScore).toList());
 
   @override
-  Future<Score> submitScore(int gameId, int value) async => toDomainScore(
-      await _client.submitScore(gameId, SubmitScoreRequest(value: value)));
+  Future<Score> submitScore(int gameId, int value,
+          {String? idempotencyKey}) async =>
+      toDomainScore(await _client.submitScore(gameId,
+          SubmitScoreRequest(value: value),
+          idempotencyKey: idempotencyKey));
 
   @override
   Future<void> withdrawScore(int scoreId, {String? idempotencyKey}) =>

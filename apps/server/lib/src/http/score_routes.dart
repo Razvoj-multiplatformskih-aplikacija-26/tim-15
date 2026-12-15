@@ -50,14 +50,39 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
   app.post(RoutePatterns.submit, (request) async {
     final actor = await requireAuth(request, services);
     final gameId = request.pathParameters.get(_gameId);
-    final body = decodeJsonBody(await request.readAsString());
+    final rawBody = await request.readAsString();
+    final body = decodeJsonBody(rawBody);
     final value = integerBodyValue(body, 'value');
     if (value == null) {
       throw const ServerApiException.validation(
           'The result must be a number.');
     }
-    final score = await services.scores.submit(actor, gameId, value);
-    return jsonResponse(score.toJson(), status: 201);
+    final key = idempotencyKeyOf(request);
+    Future<ScoreDto> apply() => services.scores.submit(actor, gameId, value);
+
+    if (key == null) {
+      return jsonResponse((await apply()).toJson(), status: 201);
+    }
+    final outcome = await services.idempotency.guard(
+      key,
+      actor.user.id.toString(),
+      IdempotencyRepository.hashBody(rawBody),
+      apply,
+      resultId: (score) => score.id,
+    );
+    if (!outcome.applied) {
+      // Replay of an accepted submission: return the score created by the
+      // first request instead of creating another one.
+      final replayedId = outcome.replayedResultId;
+      if (replayedId != null) {
+        final score = await services.scores.score(replayedId);
+        if (score != null) return jsonResponse(score.toJson());
+      }
+      throw const ServerApiException.conflict(
+          'This idempotency key was already used, but its result could not '
+          'be determined.');
+    }
+    return jsonResponse(outcome.result!.toJson(), status: 201);
   });
 
   app.post(RoutePatterns.withdraw, (request) async {

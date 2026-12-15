@@ -673,6 +673,99 @@ void main() {
     });
   });
 
+  test('replaying a submission with the same key has no extra effect',
+      () async {
+    const key = 'test-submit-key-1';
+    final headers = {'idempotency-key': key};
+    final filipToken = await login('filip');
+
+    final first = await request(
+      'POST',
+      '/api/games/$cs2Id/scores',
+      body: {'value': 3},
+      token: filipToken,
+      headers: headers,
+    );
+    expect(first['status'], 201, reason: '${first['body']}');
+    final firstId = (first['body'] as Map<String, dynamic>)['id'];
+
+    // Same key and body: the original submission is returned and no
+    // second score is created.
+    final replay = await request(
+      'POST',
+      '/api/games/$cs2Id/scores',
+      body: {'value': 3},
+      token: filipToken,
+      headers: headers,
+    );
+    expect(replay['status'], 200);
+    expect((replay['body'] as Map<String, dynamic>)['id'], firstId);
+
+    final mine = await request('GET', '/api/scores/me',
+        token: filipToken);
+    final cs2Pending = ((mine['body'] as List<dynamic>))
+        .where((score) {
+          final entry = score as Map<String, dynamic>;
+          return entry['state'] == 'pending' &&
+              (entry['board'] as Map<String, dynamic>)['game']['id'] ==
+                  cs2Id;
+        })
+        .toList();
+    expect(cs2Pending, hasLength(1));
+
+    // The key is bound to one user: another user cannot reuse it.
+    final stolen = await request(
+      'POST',
+      '/api/games/$cs2Id/scores',
+      body: {'value': 3},
+      token: await login('tara'),
+      headers: headers,
+    );
+    expect(stolen['status'], 409);
+  });
+
+  test('replaying a submission with a different body is rejected',
+      () async {
+    const key = 'test-submit-key-2';
+    final headers = {'idempotency-key': key};
+    final filipToken = await login('filip');
+
+    // Withdraw the pending CS2 submission so a fresh one can be made.
+    final mine = await request('GET', '/api/scores/me',
+        token: filipToken);
+    for (final entry in mine['body'] as List<dynamic>) {
+      final entryMap = entry as Map<String, dynamic>;
+      if (entryMap['state'] != 'pending') continue;
+      final game = (entryMap['board'] as Map<String, dynamic>)['game'];
+      if (game['id'] != cs2Id) continue;
+      final withdraw = await request(
+        'POST',
+        '/api/scores/${entryMap['id']}/withdraw',
+        token: filipToken,
+      );
+      expect(withdraw['status'], 204);
+    }
+
+    final first = await request(
+      'POST',
+      '/api/games/$cs2Id/scores',
+      body: {'value': 5},
+      token: filipToken,
+      headers: headers,
+    );
+    expect(first['status'], 201, reason: '${first['body']}');
+
+    final mismatch = await request(
+      'POST',
+      '/api/games/$cs2Id/scores',
+      body: {'value': 4},
+      token: filipToken,
+      headers: headers,
+    );
+    expect(mismatch['status'], 409);
+    expect(errorOf(mismatch)['code'], 'conflict');
+  });
+
   test('unknown routes return 404', () async {
     final response = await request('GET', '/api/nope', token: guestToken);
     expect(response['status'], 404);

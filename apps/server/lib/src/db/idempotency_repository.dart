@@ -22,18 +22,22 @@ final class IdempotencyRepository {
   /// Runs [action] guarded by [key].
   ///
   /// - First use of the key: claims it, runs [action] and returns
-  ///   (applied: true, action result).
+  ///   (applied: true, action result). When [resultId] is provided, the
+  ///   identifier of the created resource is stored with the claim so a
+  ///   replay can answer with that same resource.
   /// - Repeated use with an identical body by the same user: returns
-  ///   (applied: false, null) so the route can answer with the original,
-  ///   safe response without touching the data again.
+  ///   (applied: false, replayedResultId: stored id, if any) so the route
+  ///   can answer with the original outcome without applying the effect
+  ///   again.
   /// - The key reused with a different body, or by another user: throws
   ///   [IdempotencyMismatchException].
-  Future<({bool applied, T? result})> guard<T>(
+  Future<({bool applied, T? result, int? replayedResultId})> guard<T>(
     String key,
     String userId,
     String bodyHash,
-    Future<T> Function() action,
-  ) async {
+    Future<T> Function() action, {
+    int? Function(T result)? resultId,
+  }) async {
     // Claim the key; a concurrent/earlier claim means this is a replay.
     final claimed = await _db.pool.execute(
       'INSERT INTO idempotency_keys (idempotency_key, user_id, request_hash) '
@@ -43,7 +47,15 @@ final class IdempotencyRepository {
     if (claimed.affectedRows == 1) {
       try {
         final result = await action();
-        return (applied: true, result: result);
+        final createdId = resultId?.call(result);
+        if (createdId != null) {
+          await _db.pool.execute(
+            'UPDATE idempotency_keys SET result_id = \$1 '
+            'WHERE idempotency_key = \$2',
+            parameters: [createdId, key],
+          );
+        }
+        return (applied: true, result: result, replayedResultId: null);
       } on Object {
         // The action failed; release the claim so a corrected retry with
         // the same key can still be applied.
@@ -56,20 +68,24 @@ final class IdempotencyRepository {
     }
 
     final rows = await _db.pool.execute(
-      'SELECT user_id, request_hash FROM idempotency_keys '
+      'SELECT user_id, request_hash, result_id FROM idempotency_keys '
       'WHERE idempotency_key = \$1',
       parameters: [key],
     );
     if (rows.isEmpty) {
       // The conflicting claim vanished between insert and read; retry.
-      return guard(key, userId, bodyHash, action);
+      return guard(key, userId, bodyHash, action, resultId: resultId);
     }
     final row = rows.first.toColumnMap();
     if (row['user_id'].toString() != userId ||
         row['request_hash'] as String != bodyHash) {
       throw const IdempotencyMismatchException();
     }
-    return (applied: false, result: null);
+    return (
+      applied: false,
+      result: null,
+      replayedResultId: row['result_id'] as int?,
+    );
   }
 
   /// Removes claims of a user, e.g. during maintenance.

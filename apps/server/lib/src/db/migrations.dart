@@ -90,6 +90,14 @@ const List<Migration> migrations = [
     CREATE INDEX idx_idempotency_user ON idempotency_keys (user_id);
     ''',
   ),
+  Migration(
+    4,
+    'Remember the created resource of idempotent submissions',
+    '''
+    ALTER TABLE idempotency_keys
+      ADD COLUMN result_id BIGINT REFERENCES scores (id);
+    ''',
+  ),
 ];
 
 Future<void> runMigrations(Database db) async {

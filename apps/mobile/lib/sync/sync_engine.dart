@@ -125,9 +125,6 @@ class SyncEngine {
 
   /// Replays queued operations for [userId] with their idempotency keys.
   Future<void> _drainQueue(String userId) async {
-    // Failed entries are retried, so connectivity returning (possibly days
-    // later, after restarts) clears the backlog automatically.
-    await _store.retryFailed();
     final operations = await _db.pendingOperations(userId);
     for (final operation in operations) {
       if (_disposed) return;
@@ -144,6 +141,21 @@ class SyncEngine {
               operation.value ?? 0,
               idempotencyKey: operation.idempotencyKey,
             );
+          case PendingOperationType.submit:
+            final gameId = operation.gameId;
+            if (gameId == null) {
+              await _store.markFailed(operation.idempotencyKey,
+                  'The queued submission is broken.');
+              continue;
+            }
+            final submitted = await _source.submitScore(
+              gameId,
+              operation.value ?? 0,
+              idempotencyKey: operation.idempotencyKey,
+            );
+            // Replace the local placeholder with the server's row.
+            await _db.deleteScoreRow(operation.scoreId);
+            await _store.upsertScore(submitted);
         }
         await _store.markSynced(operation.idempotencyKey);
       } on NetworkException {

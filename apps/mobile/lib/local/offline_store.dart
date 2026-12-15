@@ -192,10 +192,6 @@ class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
   Future<int> failedCount([String? userId]) =>
       _db.failedOperationCount(userId);
 
-  /// Puts failed operations back into the pending state so the next sync
-  /// pass retries them (after an app restart, or when connectivity returns).
-  Future<void> retryFailed() => _db.resetFailedOperations();
-
   @override
   Future<void> clearUser(String userId) =>
       _db.clearOperationsOfUser(userId);

@@ -127,19 +127,80 @@ class OfflineRepository implements Repository, ScoreboardCache {
 // ---------------------------------------------------------------------------
 
   @override
-  Future<Score> submitScore(int gameId, int value) async {
-    if (await _connectivity.isOnline()) {
+  Future<Score> submitScore(int gameId, int value,
+      {String? idempotencyKey}) async {
+    if (idempotencyKey == null && await _connectivity.isOnline()) {
       try {
-        final score = await _source.submitScore(gameId, value);
+        final score =
+            await _source.submitScore(gameId, value);
         await _store.upsertScore(score);
         return score;
       } on NetworkException {
         publishStatus(online: false);
+        // Fall through to the offline queue below.
       }
     }
-    throw NetworkException(
-        'New submissions require a connection. Withdrawals and result '
-        'changes are stored and synchronized automatically.');
+    return _queueSubmission(gameId, value);
+  }
+
+  /// Stores a not-yet-accepted submission in the persistent queue and shows
+  /// it in the UI right away under a local placeholder id. The queue row
+  /// carries that placeholder as its score id, so the UI, later withdrawals
+  /// and the sync engine can all find the pending submission. The queue row
+  /// and the placeholder row are removed once the server accepted (or
+  /// permanently rejected) it.
+  Future<Score> _queueSubmission(int gameId, int value) async {
+    final user = currentUser;
+    final board = await _db.boardByGameId(gameId);
+    if (board == null) throw NotFoundException('The game does not exist.');
+
+    final placeholderId = await _nextTemporaryScoreId();
+    final operation = PendingOperation(
+      idempotencyKey: _uuid.v4(),
+      userId: user.id,
+      type: PendingOperationType.submit,
+      scoreId: placeholderId,
+      value: value,
+      gameId: gameId,
+      createdAt: DateTime.now().toUtc(),
+    );
+    await _db.enqueueOperation(operation);
+    final placeholder = Score(
+      id: placeholderId,
+      name: 'Submission',
+      createdAt: operation.createdAt,
+      lastModified: operation.createdAt,
+      score: value,
+      board: board,
+      user: user,
+    );
+    placeholder.state = ScoreState.pending;
+    await _store.upsertScore(placeholder);
+    _syncRequests.add(null);
+    return placeholder;
+  }
+
+  /// Deterministic negative placeholder ids for locally queued submissions,
+  /// so they survive application restarts without colliding with server ids.
+  Future<int> _nextTemporaryScoreId() async {
+    final key = 'temp_score_seq';
+    final current = int.tryParse(await _db.readMeta(key) ?? '') ?? 0;
+    final next = current + 1;
+    await _db.writeMeta(key, '$next');
+    return -next;
+  }
+
+  /// The queued submission operation for placeholder [scoreId], if any.
+  Future<PendingOperation?> _pendingSubmission(int scoreId) async {
+    if (scoreId >= 0) return null;
+    final operations = await _db.pendingOperations(currentUser.id);
+    for (final operation in operations) {
+      if (operation.type == PendingOperationType.submit &&
+          operation.scoreId == scoreId) {
+        return operation;
+      }
+    }
+    return null;
   }
 
   @override
@@ -149,6 +210,29 @@ class OfflineRepository implements Repository, ScoreboardCache {
     if (existing == null) {
       throw NotFoundException('The submission does not exist.');
     }
+
+    // A submission that never reached the server yet is simply updated in
+    // the queue instead of being modified remotely.
+    final queued = await _pendingSubmission(scoreId);
+    if (queued != null) {
+      await _db.enqueueOperation(PendingOperation(
+        idempotencyKey: queued.idempotencyKey,
+        userId: queued.userId,
+        type: queued.type,
+        scoreId: queued.scoreId,
+        value: value,
+        gameId: queued.gameId,
+        createdAt: queued.createdAt,
+      ));
+      await _store.applyLocalState(
+        scoreId: scoreId,
+        value: value,
+        lastModified: DateTime.now().toUtc(),
+      );
+      _syncRequests.add(null);
+      return (await _db.scoreById(scoreId))!;
+    }
+
     if (existing.user.id != user.id) {
       throw PermissionDeniedException(
           'You can only modify your own submissions.');
@@ -185,6 +269,16 @@ class OfflineRepository implements Repository, ScoreboardCache {
     if (existing == null) {
       throw NotFoundException('The submission does not exist.');
     }
+
+    // A submission that never reached the server is withdrawn by removing
+    // its placeholder and dropping the queued operation entirely.
+    final queued = await _pendingSubmission(id);
+    if (queued != null) {
+      await _db.deleteScoreRow(id);
+      await _db.removeOperation(queued.idempotencyKey);
+      return;
+    }
+
     if (existing.user.id != user.id) {
       throw PermissionDeniedException(
           'You can only withdraw your own submissions.');
@@ -298,7 +392,10 @@ abstract interface class ScoreboardSource {
 
   Future<List<Score>> fetchMyScores();
 
-  Future<Score> submitScore(int gameId, int value);
+  /// Submits a new score. [idempotencyKey] is only set when replaying a
+  /// queued submission so the server applies it exactly once.
+  Future<Score> submitScore(int gameId, int value,
+      {String? idempotencyKey});
 
   /// Remote counterpart of a queued modify operation.
   Future<void> modifyScoreRemote(int scoreId, int value,
@@ -323,7 +420,8 @@ abstract interface class OnlineScoreboardOperations {
 
   Future<List<Score>> fetchMyScores();
 
-  Future<Score> submitScore(int gameId, int value);
+  Future<Score> submitScore(int gameId, int value,
+      {String? idempotencyKey});
 
   Future<void> withdrawScore(int scoreId, {String? idempotencyKey});
 
@@ -358,8 +456,9 @@ class ApiScoreboardSource implements ScoreboardSource {
   Future<List<Score>> fetchMyScores() => _operations.fetchMyScores();
 
   @override
-  Future<Score> submitScore(int gameId, int value) =>
-      _operations.submitScore(gameId, value);
+  Future<Score> submitScore(int gameId, int value,
+          {String? idempotencyKey}) =>
+      _operations.submitScore(gameId, value, idempotencyKey: idempotencyKey);
 
   @override
   Future<void> modifyScoreRemote(int scoreId, int value,

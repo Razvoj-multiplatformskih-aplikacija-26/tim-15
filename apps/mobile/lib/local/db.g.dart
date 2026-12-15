@@ -16,7 +16,7 @@ class $CachedGamesTable extends CachedGames
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
@@ -63,8 +63,6 @@ class $CachedGamesTable extends CachedGames
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    } else if (isInserting) {
-      context.missing(_idMeta);
     }
     if (data.containsKey('name')) {
       context.handle(
@@ -97,7 +95,7 @@ class $CachedGamesTable extends CachedGames
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => const {};
+  Set<GeneratedColumn> get $primaryKey => {id};
   @override
   CachedGame map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -230,22 +228,18 @@ class CachedGamesCompanion extends UpdateCompanion<CachedGame> {
   final Value<String> name;
   final Value<String> genre;
   final Value<int> releaseDateMs;
-  final Value<int> rowid;
   const CachedGamesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.genre = const Value.absent(),
     this.releaseDateMs = const Value.absent(),
-    this.rowid = const Value.absent(),
   });
   CachedGamesCompanion.insert({
-    required int id,
+    this.id = const Value.absent(),
     required String name,
     required String genre,
     required int releaseDateMs,
-    this.rowid = const Value.absent(),
-  }) : id = Value(id),
-       name = Value(name),
+  }) : name = Value(name),
        genre = Value(genre),
        releaseDateMs = Value(releaseDateMs);
   static Insertable<CachedGame> custom({
@@ -253,14 +247,12 @@ class CachedGamesCompanion extends UpdateCompanion<CachedGame> {
     Expression<String>? name,
     Expression<String>? genre,
     Expression<int>? releaseDateMs,
-    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (genre != null) 'genre': genre,
       if (releaseDateMs != null) 'release_date_ms': releaseDateMs,
-      if (rowid != null) 'rowid': rowid,
     });
   }
 
@@ -269,14 +261,12 @@ class CachedGamesCompanion extends UpdateCompanion<CachedGame> {
     Value<String>? name,
     Value<String>? genre,
     Value<int>? releaseDateMs,
-    Value<int>? rowid,
   }) {
     return CachedGamesCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       genre: genre ?? this.genre,
       releaseDateMs: releaseDateMs ?? this.releaseDateMs,
-      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -295,9 +285,6 @@ class CachedGamesCompanion extends UpdateCompanion<CachedGame> {
     if (releaseDateMs.present) {
       map['release_date_ms'] = Variable<int>(releaseDateMs.value);
     }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
     return map;
   }
 
@@ -307,8 +294,7 @@ class CachedGamesCompanion extends UpdateCompanion<CachedGame> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('genre: $genre, ')
-          ..write('releaseDateMs: $releaseDateMs, ')
-          ..write('rowid: $rowid')
+          ..write('releaseDateMs: $releaseDateMs')
           ..write(')'))
         .toString();
   }
@@ -327,7 +313,7 @@ class $CachedBoardsTable extends CachedBoards
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _gameIdMeta = const VerificationMeta('gameId');
   @override
@@ -420,8 +406,6 @@ class $CachedBoardsTable extends CachedBoards
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    } else if (isInserting) {
-      context.missing(_idMeta);
     }
     if (data.containsKey('game_id')) {
       context.handle(
@@ -478,7 +462,7 @@ class $CachedBoardsTable extends CachedBoards
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => const {};
+  Set<GeneratedColumn> get $primaryKey => {id};
   @override
   CachedBoard map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -667,7 +651,6 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
   final Value<String> gameName;
   final Value<String> gameGenre;
   final Value<int> gameReleaseDateMs;
-  final Value<int> rowid;
   const CachedBoardsCompanion({
     this.id = const Value.absent(),
     this.gameId = const Value.absent(),
@@ -676,19 +659,16 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
     this.gameName = const Value.absent(),
     this.gameGenre = const Value.absent(),
     this.gameReleaseDateMs = const Value.absent(),
-    this.rowid = const Value.absent(),
   });
   CachedBoardsCompanion.insert({
-    required int id,
+    this.id = const Value.absent(),
     required int gameId,
     required int maxScore,
     required int capacity,
     required String gameName,
     required String gameGenre,
     required int gameReleaseDateMs,
-    this.rowid = const Value.absent(),
-  }) : id = Value(id),
-       gameId = Value(gameId),
+  }) : gameId = Value(gameId),
        maxScore = Value(maxScore),
        capacity = Value(capacity),
        gameName = Value(gameName),
@@ -702,7 +682,6 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
     Expression<String>? gameName,
     Expression<String>? gameGenre,
     Expression<int>? gameReleaseDateMs,
-    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -712,7 +691,6 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
       if (gameName != null) 'game_name': gameName,
       if (gameGenre != null) 'game_genre': gameGenre,
       if (gameReleaseDateMs != null) 'game_release_date_ms': gameReleaseDateMs,
-      if (rowid != null) 'rowid': rowid,
     });
   }
 
@@ -724,7 +702,6 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
     Value<String>? gameName,
     Value<String>? gameGenre,
     Value<int>? gameReleaseDateMs,
-    Value<int>? rowid,
   }) {
     return CachedBoardsCompanion(
       id: id ?? this.id,
@@ -734,7 +711,6 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
       gameName: gameName ?? this.gameName,
       gameGenre: gameGenre ?? this.gameGenre,
       gameReleaseDateMs: gameReleaseDateMs ?? this.gameReleaseDateMs,
-      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -762,9 +738,6 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
     if (gameReleaseDateMs.present) {
       map['game_release_date_ms'] = Variable<int>(gameReleaseDateMs.value);
     }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
     return map;
   }
 
@@ -777,8 +750,7 @@ class CachedBoardsCompanion extends UpdateCompanion<CachedBoard> {
           ..write('capacity: $capacity, ')
           ..write('gameName: $gameName, ')
           ..write('gameGenre: $gameGenre, ')
-          ..write('gameReleaseDateMs: $gameReleaseDateMs, ')
-          ..write('rowid: $rowid')
+          ..write('gameReleaseDateMs: $gameReleaseDateMs')
           ..write(')'))
         .toString();
   }
@@ -797,7 +769,7 @@ class $CachedScoresTable extends CachedScores
     aliasedName,
     false,
     type: DriftSqlType.int,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
   @override
@@ -921,8 +893,6 @@ class $CachedScoresTable extends CachedScores
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    } else if (isInserting) {
-      context.missing(_idMeta);
     }
     if (data.containsKey('user_id')) {
       context.handle(
@@ -1004,7 +974,7 @@ class $CachedScoresTable extends CachedScores
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => const {};
+  Set<GeneratedColumn> get $primaryKey => {id};
   @override
   CachedScore map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -1246,7 +1216,6 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
   final Value<String> state;
   final Value<int> createdAtMs;
   final Value<int> lastModifiedMs;
-  final Value<int> rowid;
   const CachedScoresCompanion({
     this.id = const Value.absent(),
     this.userId = const Value.absent(),
@@ -1258,10 +1227,9 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
     this.state = const Value.absent(),
     this.createdAtMs = const Value.absent(),
     this.lastModifiedMs = const Value.absent(),
-    this.rowid = const Value.absent(),
   });
   CachedScoresCompanion.insert({
-    required int id,
+    this.id = const Value.absent(),
     required String userId,
     required String username,
     this.role = const Value.absent(),
@@ -1271,9 +1239,7 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
     required String state,
     required int createdAtMs,
     required int lastModifiedMs,
-    this.rowid = const Value.absent(),
-  }) : id = Value(id),
-       userId = Value(userId),
+  }) : userId = Value(userId),
        username = Value(username),
        boardId = Value(boardId),
        scoreName = Value(scoreName),
@@ -1292,7 +1258,6 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
     Expression<String>? state,
     Expression<int>? createdAtMs,
     Expression<int>? lastModifiedMs,
-    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1305,7 +1270,6 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
       if (state != null) 'state': state,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (lastModifiedMs != null) 'last_modified_ms': lastModifiedMs,
-      if (rowid != null) 'rowid': rowid,
     });
   }
 
@@ -1320,7 +1284,6 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
     Value<String>? state,
     Value<int>? createdAtMs,
     Value<int>? lastModifiedMs,
-    Value<int>? rowid,
   }) {
     return CachedScoresCompanion(
       id: id ?? this.id,
@@ -1333,7 +1296,6 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
       state: state ?? this.state,
       createdAtMs: createdAtMs ?? this.createdAtMs,
       lastModifiedMs: lastModifiedMs ?? this.lastModifiedMs,
-      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -1370,9 +1332,6 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
     if (lastModifiedMs.present) {
       map['last_modified_ms'] = Variable<int>(lastModifiedMs.value);
     }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
     return map;
   }
 
@@ -1388,8 +1347,7 @@ class CachedScoresCompanion extends UpdateCompanion<CachedScore> {
           ..write('value: $value, ')
           ..write('state: $state, ')
           ..write('createdAtMs: $createdAtMs, ')
-          ..write('lastModifiedMs: $lastModifiedMs, ')
-          ..write('rowid: $rowid')
+          ..write('lastModifiedMs: $lastModifiedMs')
           ..write(')'))
         .toString();
   }
@@ -1453,7 +1411,7 @@ class $CachedMetaTable extends CachedMeta
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => const {};
+  Set<GeneratedColumn> get $primaryKey => {key};
   @override
   CachedMetaData map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -1692,6 +1650,15 @@ class $CachedOperationsTable extends CachedOperations
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _gameIdMeta = const VerificationMeta('gameId');
+  @override
+  late final GeneratedColumn<int> gameId = GeneratedColumn<int>(
+    'game_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     idempotencyKey,
@@ -1702,6 +1669,7 @@ class $CachedOperationsTable extends CachedOperations
     createdAtMs,
     syncState,
     lastError,
+    gameId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1779,6 +1747,12 @@ class $CachedOperationsTable extends CachedOperations
         lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
       );
     }
+    if (data.containsKey('game_id')) {
+      context.handle(
+        _gameIdMeta,
+        gameId.isAcceptableOrUnknown(data['game_id']!, _gameIdMeta),
+      );
+    }
     return context;
   }
 
@@ -1820,6 +1794,10 @@ class $CachedOperationsTable extends CachedOperations
         DriftSqlType.string,
         data['${effectivePrefix}last_error'],
       ),
+      gameId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}game_id'],
+      ),
     );
   }
 
@@ -1838,6 +1816,10 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
   final int createdAtMs;
   final String syncState;
   final String? lastError;
+
+  /// Game of a queued submission; the score row itself does not exist
+  /// server-side until the operation is synchronized.
+  final int? gameId;
   const CachedOperation({
     required this.idempotencyKey,
     required this.userId,
@@ -1847,6 +1829,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
     required this.createdAtMs,
     required this.syncState,
     this.lastError,
+    this.gameId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1862,6 +1845,9 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
     map['sync_state'] = Variable<String>(syncState);
     if (!nullToAbsent || lastError != null) {
       map['last_error'] = Variable<String>(lastError);
+    }
+    if (!nullToAbsent || gameId != null) {
+      map['game_id'] = Variable<int>(gameId);
     }
     return map;
   }
@@ -1880,6 +1866,9 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
       lastError: lastError == null && nullToAbsent
           ? const Value.absent()
           : Value(lastError),
+      gameId: gameId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(gameId),
     );
   }
 
@@ -1897,6 +1886,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
       syncState: serializer.fromJson<String>(json['syncState']),
       lastError: serializer.fromJson<String?>(json['lastError']),
+      gameId: serializer.fromJson<int?>(json['gameId']),
     );
   }
   @override
@@ -1911,6 +1901,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
       'createdAtMs': serializer.toJson<int>(createdAtMs),
       'syncState': serializer.toJson<String>(syncState),
       'lastError': serializer.toJson<String?>(lastError),
+      'gameId': serializer.toJson<int?>(gameId),
     };
   }
 
@@ -1923,6 +1914,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
     int? createdAtMs,
     String? syncState,
     Value<String?> lastError = const Value.absent(),
+    Value<int?> gameId = const Value.absent(),
   }) => CachedOperation(
     idempotencyKey: idempotencyKey ?? this.idempotencyKey,
     userId: userId ?? this.userId,
@@ -1932,6 +1924,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
     createdAtMs: createdAtMs ?? this.createdAtMs,
     syncState: syncState ?? this.syncState,
     lastError: lastError.present ? lastError.value : this.lastError,
+    gameId: gameId.present ? gameId.value : this.gameId,
   );
   CachedOperation copyWithCompanion(CachedOperationsCompanion data) {
     return CachedOperation(
@@ -1947,6 +1940,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
           : this.createdAtMs,
       syncState: data.syncState.present ? data.syncState.value : this.syncState,
       lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      gameId: data.gameId.present ? data.gameId.value : this.gameId,
     );
   }
 
@@ -1960,7 +1954,8 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
           ..write('value: $value, ')
           ..write('createdAtMs: $createdAtMs, ')
           ..write('syncState: $syncState, ')
-          ..write('lastError: $lastError')
+          ..write('lastError: $lastError, ')
+          ..write('gameId: $gameId')
           ..write(')'))
         .toString();
   }
@@ -1975,6 +1970,7 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
     createdAtMs,
     syncState,
     lastError,
+    gameId,
   );
   @override
   bool operator ==(Object other) =>
@@ -1987,7 +1983,8 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
           other.value == this.value &&
           other.createdAtMs == this.createdAtMs &&
           other.syncState == this.syncState &&
-          other.lastError == this.lastError);
+          other.lastError == this.lastError &&
+          other.gameId == this.gameId);
 }
 
 class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
@@ -1999,6 +1996,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
   final Value<int> createdAtMs;
   final Value<String> syncState;
   final Value<String?> lastError;
+  final Value<int?> gameId;
   final Value<int> rowid;
   const CachedOperationsCompanion({
     this.idempotencyKey = const Value.absent(),
@@ -2009,6 +2007,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
     this.createdAtMs = const Value.absent(),
     this.syncState = const Value.absent(),
     this.lastError = const Value.absent(),
+    this.gameId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CachedOperationsCompanion.insert({
@@ -2020,6 +2019,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
     required int createdAtMs,
     this.syncState = const Value.absent(),
     this.lastError = const Value.absent(),
+    this.gameId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : idempotencyKey = Value(idempotencyKey),
        userId = Value(userId),
@@ -2035,6 +2035,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
     Expression<int>? createdAtMs,
     Expression<String>? syncState,
     Expression<String>? lastError,
+    Expression<int>? gameId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2046,6 +2047,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
       if (syncState != null) 'sync_state': syncState,
       if (lastError != null) 'last_error': lastError,
+      if (gameId != null) 'game_id': gameId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2059,6 +2061,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
     Value<int>? createdAtMs,
     Value<String>? syncState,
     Value<String?>? lastError,
+    Value<int?>? gameId,
     Value<int>? rowid,
   }) {
     return CachedOperationsCompanion(
@@ -2070,6 +2073,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
       createdAtMs: createdAtMs ?? this.createdAtMs,
       syncState: syncState ?? this.syncState,
       lastError: lastError ?? this.lastError,
+      gameId: gameId ?? this.gameId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2101,6 +2105,9 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
     if (lastError.present) {
       map['last_error'] = Variable<String>(lastError.value);
     }
+    if (gameId.present) {
+      map['game_id'] = Variable<int>(gameId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2118,6 +2125,7 @@ class CachedOperationsCompanion extends UpdateCompanion<CachedOperation> {
           ..write('createdAtMs: $createdAtMs, ')
           ..write('syncState: $syncState, ')
           ..write('lastError: $lastError, ')
+          ..write('gameId: $gameId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2159,11 +2167,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
 
 typedef $$CachedGamesTableCreateCompanionBuilder =
     CachedGamesCompanion Function({
-      required int id,
+      Value<int> id,
       required String name,
       required String genre,
       required int releaseDateMs,
-      Value<int> rowid,
     });
 typedef $$CachedGamesTableUpdateCompanionBuilder =
     CachedGamesCompanion Function({
@@ -2171,7 +2178,6 @@ typedef $$CachedGamesTableUpdateCompanionBuilder =
       Value<String> name,
       Value<String> genre,
       Value<int> releaseDateMs,
-      Value<int> rowid,
     });
 
 final class $$CachedGamesTableReferences
@@ -2363,27 +2369,23 @@ class $$CachedGamesTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<String> genre = const Value.absent(),
                 Value<int> releaseDateMs = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
               }) => CachedGamesCompanion(
                 id: id,
                 name: name,
                 genre: genre,
                 releaseDateMs: releaseDateMs,
-                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                required int id,
+                Value<int> id = const Value.absent(),
                 required String name,
                 required String genre,
                 required int releaseDateMs,
-                Value<int> rowid = const Value.absent(),
               }) => CachedGamesCompanion.insert(
                 id: id,
                 name: name,
                 genre: genre,
                 releaseDateMs: releaseDateMs,
-                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -2444,14 +2446,13 @@ typedef $$CachedGamesTableProcessedTableManager =
     >;
 typedef $$CachedBoardsTableCreateCompanionBuilder =
     CachedBoardsCompanion Function({
-      required int id,
+      Value<int> id,
       required int gameId,
       required int maxScore,
       required int capacity,
       required String gameName,
       required String gameGenre,
       required int gameReleaseDateMs,
-      Value<int> rowid,
     });
 typedef $$CachedBoardsTableUpdateCompanionBuilder =
     CachedBoardsCompanion Function({
@@ -2462,7 +2463,6 @@ typedef $$CachedBoardsTableUpdateCompanionBuilder =
       Value<String> gameName,
       Value<String> gameGenre,
       Value<int> gameReleaseDateMs,
-      Value<int> rowid,
     });
 
 final class $$CachedBoardsTableReferences
@@ -2769,7 +2769,6 @@ class $$CachedBoardsTableTableManager
                 Value<String> gameName = const Value.absent(),
                 Value<String> gameGenre = const Value.absent(),
                 Value<int> gameReleaseDateMs = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
               }) => CachedBoardsCompanion(
                 id: id,
                 gameId: gameId,
@@ -2778,18 +2777,16 @@ class $$CachedBoardsTableTableManager
                 gameName: gameName,
                 gameGenre: gameGenre,
                 gameReleaseDateMs: gameReleaseDateMs,
-                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                required int id,
+                Value<int> id = const Value.absent(),
                 required int gameId,
                 required int maxScore,
                 required int capacity,
                 required String gameName,
                 required String gameGenre,
                 required int gameReleaseDateMs,
-                Value<int> rowid = const Value.absent(),
               }) => CachedBoardsCompanion.insert(
                 id: id,
                 gameId: gameId,
@@ -2798,7 +2795,6 @@ class $$CachedBoardsTableTableManager
                 gameName: gameName,
                 gameGenre: gameGenre,
                 gameReleaseDateMs: gameReleaseDateMs,
-                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -2888,7 +2884,7 @@ typedef $$CachedBoardsTableProcessedTableManager =
     >;
 typedef $$CachedScoresTableCreateCompanionBuilder =
     CachedScoresCompanion Function({
-      required int id,
+      Value<int> id,
       required String userId,
       required String username,
       Value<String> role,
@@ -2898,7 +2894,6 @@ typedef $$CachedScoresTableCreateCompanionBuilder =
       required String state,
       required int createdAtMs,
       required int lastModifiedMs,
-      Value<int> rowid,
     });
 typedef $$CachedScoresTableUpdateCompanionBuilder =
     CachedScoresCompanion Function({
@@ -2912,7 +2907,6 @@ typedef $$CachedScoresTableUpdateCompanionBuilder =
       Value<String> state,
       Value<int> createdAtMs,
       Value<int> lastModifiedMs,
-      Value<int> rowid,
     });
 
 final class $$CachedScoresTableReferences
@@ -3195,7 +3189,6 @@ class $$CachedScoresTableTableManager
                 Value<String> state = const Value.absent(),
                 Value<int> createdAtMs = const Value.absent(),
                 Value<int> lastModifiedMs = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
               }) => CachedScoresCompanion(
                 id: id,
                 userId: userId,
@@ -3207,11 +3200,10 @@ class $$CachedScoresTableTableManager
                 state: state,
                 createdAtMs: createdAtMs,
                 lastModifiedMs: lastModifiedMs,
-                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                required int id,
+                Value<int> id = const Value.absent(),
                 required String userId,
                 required String username,
                 Value<String> role = const Value.absent(),
@@ -3221,7 +3213,6 @@ class $$CachedScoresTableTableManager
                 required String state,
                 required int createdAtMs,
                 required int lastModifiedMs,
-                Value<int> rowid = const Value.absent(),
               }) => CachedScoresCompanion.insert(
                 id: id,
                 userId: userId,
@@ -3233,7 +3224,6 @@ class $$CachedScoresTableTableManager
                 state: state,
                 createdAtMs: createdAtMs,
                 lastModifiedMs: lastModifiedMs,
-                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -3455,6 +3445,7 @@ typedef $$CachedOperationsTableCreateCompanionBuilder =
       required int createdAtMs,
       Value<String> syncState,
       Value<String?> lastError,
+      Value<int?> gameId,
       Value<int> rowid,
     });
 typedef $$CachedOperationsTableUpdateCompanionBuilder =
@@ -3467,6 +3458,7 @@ typedef $$CachedOperationsTableUpdateCompanionBuilder =
       Value<int> createdAtMs,
       Value<String> syncState,
       Value<String?> lastError,
+      Value<int?> gameId,
       Value<int> rowid,
     });
 
@@ -3516,6 +3508,11 @@ class $$CachedOperationsTableFilterComposer
 
   ColumnFilters<String> get lastError => $composableBuilder(
     column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get gameId => $composableBuilder(
+    column: $table.gameId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3568,6 +3565,11 @@ class $$CachedOperationsTableOrderingComposer
     column: $table.lastError,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get gameId => $composableBuilder(
+    column: $table.gameId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CachedOperationsTableAnnotationComposer
@@ -3606,6 +3608,9 @@ class $$CachedOperationsTableAnnotationComposer
 
   GeneratedColumn<String> get lastError =>
       $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<int> get gameId =>
+      $composableBuilder(column: $table.gameId, builder: (column) => column);
 }
 
 class $$CachedOperationsTableTableManager
@@ -3653,6 +3658,7 @@ class $$CachedOperationsTableTableManager
                 Value<int> createdAtMs = const Value.absent(),
                 Value<String> syncState = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
+                Value<int?> gameId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedOperationsCompanion(
                 idempotencyKey: idempotencyKey,
@@ -3663,6 +3669,7 @@ class $$CachedOperationsTableTableManager
                 createdAtMs: createdAtMs,
                 syncState: syncState,
                 lastError: lastError,
+                gameId: gameId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3675,6 +3682,7 @@ class $$CachedOperationsTableTableManager
                 required int createdAtMs,
                 Value<String> syncState = const Value.absent(),
                 Value<String?> lastError = const Value.absent(),
+                Value<int?> gameId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedOperationsCompanion.insert(
                 idempotencyKey: idempotencyKey,
@@ -3685,6 +3693,7 @@ class $$CachedOperationsTableTableManager
                 createdAtMs: createdAtMs,
                 syncState: syncState,
                 lastError: lastError,
+                gameId: gameId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

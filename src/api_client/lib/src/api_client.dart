@@ -125,11 +125,19 @@ final class ScoreboardApiClient {
             .toList(),
       );
 
-  Future<ScoreDto> submitScore(int gameId, SubmitScoreRequest request) =>
+  /// Submits a new score. When [idempotencyKey] is provided it is sent as
+  /// the `Idempotency-Key` header, so offline retries never create the
+  /// submission twice on the server.
+  Future<ScoreDto> submitScore(
+    int gameId,
+    SubmitScoreRequest request, {
+    String? idempotencyKey,
+  }) =>
       _send<ScoreDto>(
         'POST',
         Endpoints.submit(gameId),
         body: request.toJson(),
+        idempotencyKey: idempotencyKey,
         parse: (decoded) =>
             ScoreDto.fromJson(decoded as Map<String, dynamic>),
       );

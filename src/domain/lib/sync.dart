@@ -36,6 +36,7 @@ class PendingOperation {
     required this.scoreId,
     required this.createdAt,
     this.value,
+    this.gameId,
   });
 
   final String idempotencyKey;
@@ -44,11 +45,16 @@ class PendingOperation {
   final int scoreId;
   final DateTime createdAt;
 
-  /// Replacement result value, only set for [PendingOperationType.modify].
+  /// Replacement result value; set for [PendingOperationType.modify] and
+  /// [PendingOperationType.submit], where it is the submitted result.
   final int? value;
+
+  /// Game the score belongs to; set for [PendingOperationType.submit],
+  /// whose score does not exist on the server yet.
+  final int? gameId;
 }
 
-enum PendingOperationType { withdraw, modify }
+enum PendingOperationType { submit, withdraw, modify }
 
 /// Persistent queue of operations created while the device was offline.
 abstract interface class PendingOperationQueue {
