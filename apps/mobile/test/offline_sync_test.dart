@@ -282,6 +282,45 @@ void main() {
           hasLength(1));
     });
 
+    test('survives an application restart while offline', () async {
+      connectivity.online = false;
+      source.failWithNetwork = true;
+      final submitted = await repository.submitScore(1, 65);
+      final key = (await store.pending()).single.idempotencyKey;
+
+      // Simulate a restart: a new engine over the same database must keep
+      // the queued submission and its placeholder until it can be sent.
+      await engine.dispose();
+      final restartedEngine = SyncEngine(
+        db: db,
+        store: store,
+        repository: repository,
+        connectivity: connectivity,
+        source: ApiScoreboardSource(operations: operations),
+      );
+      await restartedEngine.start();
+      await pump();
+      await awaitQuiescence();
+
+      expect(operations.source.submitCalls, isEmpty);
+      final pending = await store.pending();
+      expect(pending, hasLength(1));
+      expect(pending.single.idempotencyKey, key);
+      expect(
+          await repository.fetchScore(submitted.id), isNotNull);
+
+      // Once the server is reachable again, the restarted engine sends it.
+      connectivity.online = true;
+      source.failWithNetwork = false;
+      await restartedEngine.syncNow();
+      await pump();
+      await awaitQuiescence();
+      expect(operations.source.submitCalls, [(1, 65, key)]);
+      expect(await store.pending(), isEmpty);
+
+      await restartedEngine.dispose();
+    });
+
     test('withdrawing a not-yet-synced submission drops it entirely',
         () async {
       connectivity.online = false;

@@ -91,9 +91,9 @@ class RecordingSource implements ScoreboardSource {
   @override
   Future<Score> submitScore(int gameId, int value,
       {String? idempotencyKey}) async {
-    submitCalls.add((gameId, value, idempotencyKey));
     if (failWithNetwork) throw NetworkException('offline');
     if (failWithError != null) throw failWithError!;
+    submitCalls.add((gameId, value, idempotencyKey));
     final id = 500 + serverSubmissions.length;
     final created = score(id,
         boardId: gameId * 10, gameId: gameId, value: value);
