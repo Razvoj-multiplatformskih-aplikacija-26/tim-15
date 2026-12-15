@@ -39,8 +39,8 @@ class SyncEngine {
   final OfflineScoreboardStore _store;
   final OfflineRepository _repository;
 
-  /// Used to publish connectivity state before attempting synchronization.
-  // ignore: unused_field
+  /// Used to report connectivity before the user is known and the catalog
+  /// refresh can decide it.
   final ConnectivityChecker _connectivity;
   final ScoreboardSource _source;
   final Duration _retryInterval;
@@ -103,7 +103,10 @@ class SyncEngine {
   Future<void> _runSyncOnce() async {
     final userId = _store.currentUserId;
     if (userId == null) {
-      _online = false;
+      // Nobody is signed in yet (e.g. right after startup). Still report
+      // actual connectivity so the UI does not claim "offline" while the
+      // connection state is unknown.
+      _online = await _connectivity.isOnline();
       _publish();
       return;
     }

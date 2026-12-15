@@ -63,10 +63,12 @@ void main() {
   auth = AuthBloc(authRepository);
 
   // Bind the signed-in user to the offline stack whenever the session
-  // changes; the sync engine only drains queues of the bound user.
+  // changes and synchronize immediately; the sync engine only drains the
+  // queue of the bound user.
   auth.stream.listen((state) {
     if (state is AuthLoggedIn) {
       repository.setUser(state.user);
+      unawaited(engine.syncNow());
     } else if (state is AuthLoggedOut) {
       repository.setUser(null);
     }
