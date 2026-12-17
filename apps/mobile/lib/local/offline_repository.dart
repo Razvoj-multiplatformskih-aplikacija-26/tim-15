@@ -34,6 +34,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
   final ConnectivityChecker _connectivity;
   final ScoreboardSource _source;
   final Uuid _uuid;
+  final Set<int> _submittingGames = <int>{};
 
   final _syncRequests = StreamController<void>.broadcast();
 
@@ -129,18 +130,33 @@ class OfflineRepository implements Repository, ScoreboardCache {
   @override
   Future<Score> submitScore(int gameId, int value,
       {String? idempotencyKey}) async {
-    if (idempotencyKey == null && await _connectivity.isOnline()) {
-      try {
-        final score =
-            await _source.submitScore(gameId, value);
-        await _store.upsertScore(score);
-        return score;
-      } on NetworkException {
-        publishStatus(online: false);
-        // Fall through to the offline queue below.
-      }
+    if (!_submittingGames.add(gameId)) {
+      throw ConflictException('A submission is already being sent for this game.');
     }
-    return _queueSubmission(gameId, value);
+    try {
+      final key = idempotencyKey ?? _uuid.v4();
+      final mine = await _db.myScoresOf(currentUser.id);
+      if (mine.any((score) => score.board.game.id == gameId &&
+          score.state == ScoreState.pending)) {
+        throw ConflictException(
+          'You already have a pending submission for this game. '
+          'Withdraw it or wait for an admin decision.',
+        );
+      }
+      if (idempotencyKey == null && await _connectivity.isOnline()) {
+        try {
+          final score = await _source.submitScore(gameId, value, idempotencyKey: key);
+          await _store.upsertScore(score);
+          return score;
+        } on NetworkException {
+          publishStatus(online: false);
+          // Queue the submission for synchronization.
+        }
+      }
+      return await _queueSubmission(gameId, value, idempotencyKey: key);
+    } finally {
+      _submittingGames.remove(gameId);
+    }
   }
 
   /// Stores a not-yet-accepted submission in the persistent queue and shows
@@ -149,14 +165,15 @@ class OfflineRepository implements Repository, ScoreboardCache {
   /// and the sync engine can all find the pending submission. The queue row
   /// and the placeholder row are removed once the server accepted (or
   /// permanently rejected) it.
-  Future<Score> _queueSubmission(int gameId, int value) async {
+  Future<Score> _queueSubmission(int gameId, int value,
+      {required String idempotencyKey}) async {
     final user = currentUser;
     final board = await _db.boardByGameId(gameId);
     if (board == null) throw NotFoundException('The game does not exist.');
 
     final placeholderId = await _nextTemporaryScoreId();
     final operation = PendingOperation(
-      idempotencyKey: _uuid.v4(),
+      idempotencyKey: idempotencyKey,
       userId: user.id,
       type: PendingOperationType.submit,
       scoreId: placeholderId,

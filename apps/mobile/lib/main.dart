@@ -75,6 +75,7 @@ void main() {
   });
 
   WidgetsBinding.instance.addObserver(_SyncOnResume(engine));
+  unawaited(engine.start());
   runApp(
     ScoreboardApp(
       auth: auth,

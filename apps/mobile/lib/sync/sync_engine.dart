@@ -48,6 +48,8 @@ class SyncEngine {
 
   Timer? _retryTimer;
   Timer? _refreshTimer;
+  Timer? _connectivityTimer;
+  bool _checkingConnectivity = false;
   StreamSubscription<void>? _syncRequestSubscription;
   bool _syncing = false;
   bool _rerunRequested = false;
@@ -66,6 +68,8 @@ class SyncEngine {
         _repository.onSyncRequested.listen((_) => syncNow());
     _retryTimer ??= Timer.periodic(_retryInterval, (_) => syncNow());
     _refreshTimer ??= Timer.periodic(_refreshInterval, (_) => syncNow());
+    _connectivityTimer ??= Timer.periodic(
+      const Duration(seconds: 5), (_) => _checkConnectivity());
     unawaited(syncNow());
   }
 
@@ -75,8 +79,24 @@ class SyncEngine {
     _retryTimer = null;
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    _connectivityTimer?.cancel();
+    _connectivityTimer = null;
     await _syncRequestSubscription?.cancel();
     _syncRequestSubscription = null;
+  }
+
+  Future<void> _checkConnectivity() async {
+    if (_disposed || !_started || _checkingConnectivity) return;
+    _checkingConnectivity = true;
+    try {
+      final online = await _connectivity.isOnline();
+      if (_disposed || !_started || online == _online) return;
+      _online = online;
+      _publish();
+      if (online) unawaited(syncNow());
+    } finally {
+      _checkingConnectivity = false;
+    }
   }
 
   /// Synchronizes once: replays pending operations for the current user and
