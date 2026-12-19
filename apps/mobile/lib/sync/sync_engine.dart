@@ -184,11 +184,15 @@ class SyncEngine {
         // Keep the remaining operations queued; they retry on the next pass.
         return;
       } on DomainException catch (error) {
-        // Permanent failure (e.g. the submission changed in the meantime):
-        // mark it failed so it stops blocking the queue, and let the next
-        // catalogue refresh reconcile the local state.
+        if (operation.type == PendingOperationType.submit &&
+            operation.scoreId < 0) {
+          await _db.deleteScoreRow(operation.scoreId);
+        }
+
         await _store.markFailed(
-            operation.idempotencyKey, error.message);
+          operation.idempotencyKey,
+          error.message,
+        );
       }
     }
   }

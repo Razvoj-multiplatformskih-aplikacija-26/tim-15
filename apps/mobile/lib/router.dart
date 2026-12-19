@@ -12,6 +12,8 @@ import 'screens/leaderboard_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/my_entries_screen.dart';
 import 'screens/submit_score_screen.dart';
+import 'local/offline_repository.dart';
+import 'widgets/failed_operation_listener.dart';
 
 class _AuthRouterNotifier extends ChangeNotifier {
   _AuthRouterNotifier(AuthBloc auth) {
@@ -66,7 +68,15 @@ GoRouter createRouter(Repository repository, {required AuthBloc auth}) {
                 ..add(const MyEntriesLoad()),
             ),
           ],
-          child: HomeShell(shell: shell),
+          child: auth.state is AuthLoggedIn &&
+              repository is OfflineRepository
+              ? FailedOperationListener(
+            key: ValueKey((auth.state as AuthLoggedIn).user.id),
+            repository: repository as OfflineRepository,
+            userId: (auth.state as AuthLoggedIn).user.id,
+            child: HomeShell(shell: shell),
+          )
+              : HomeShell(shell: shell),
         ),
         branches: [
           StatefulShellBranch(

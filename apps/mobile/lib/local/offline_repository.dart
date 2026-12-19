@@ -53,6 +53,20 @@ class OfflineRepository implements Repository, ScoreboardCache {
     return _store.watchPending(userId);
   }
 
+  Future<List<({String key, String message})>>
+  failedOperations(String userId) =>
+      _db.failedOperations(userId);
+
+  Future<void> acknowledgeFailedOperation(
+      String userId,
+      String idempotencyKey,
+      ) =>
+      _db.acknowledgeFailedOperation(userId, idempotencyKey);
+
+  Stream<List<({String key, String message})>>
+  watchFailedOperations(String userId) =>
+      _db.watchFailedOperations(userId);
+
   /// Id of the signed-in user, for UI ownership checks.
   String? get currentUserOrNullId => _currentUser?.id ?? _store.currentUserId;
 

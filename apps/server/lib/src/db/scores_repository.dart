@@ -294,6 +294,9 @@ final class ScoresRepository {
         }
         final row = rows.first.toColumnMap();
         final state = _state(row['state'] as String);
+        if (state.name == newState) {
+          return;
+        }
         if (!canDecide(state)) {
           throw ConflictException(
             'Only pending submissions can be approved or rejected.',
