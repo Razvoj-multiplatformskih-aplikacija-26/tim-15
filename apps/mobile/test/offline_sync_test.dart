@@ -229,6 +229,12 @@ void main() {
   });
 
   group('offline score submission', () {
+    setUp(() async {
+      source.includeInitialSubmission = false;
+      await engine.syncNow();
+      await pump();
+    });
+
     test('queues the submission and shows it immediately', () async {
       connectivity.online = false;
       source.failWithNetwork = true;
@@ -359,7 +365,10 @@ void main() {
     test('online submission still goes straight to the server', () async {
       final submitted = await repository.submitScore(1, 30);
       expect(submitted.id, 500);
-      expect(operations.source.submitCalls, [(1, 30, null)]);
+      final call = operations.source.submitCalls.single;
+      expect(call.$1, 1);
+      expect(call.$2, 30);
+      expect(call.$3, isNotEmpty);
     });
   });
 
@@ -533,3 +542,4 @@ class _StubAuthRepository implements AuthRepository {
   @override
   Future<User?> getSession() async => null;
 }
+

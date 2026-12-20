@@ -27,13 +27,13 @@ class SyncEngine {
     required ScoreboardSource source,
     Duration retryInterval = const Duration(seconds: 30),
     Duration refreshInterval = const Duration(minutes: 2),
-  })  : _db = db,
-        _store = store,
-        _repository = repository,
-        _connectivity = connectivity,
-        _source = source,
-        _retryInterval = retryInterval,
-        _refreshInterval = refreshInterval;
+  }) : _db = db,
+       _store = store,
+       _repository = repository,
+       _connectivity = connectivity,
+       _source = source,
+       _retryInterval = retryInterval,
+       _refreshInterval = refreshInterval;
 
   final AppDatabase _db;
   final OfflineScoreboardStore _store;
@@ -54,6 +54,7 @@ class SyncEngine {
   bool _syncing = false;
   bool _rerunRequested = false;
   bool _online = false;
+  String? _refreshError;
   bool _started = false;
   bool _disposed = false;
 
@@ -64,12 +65,15 @@ class SyncEngine {
     _started = true;
     await _store.restoreSyncMeta();
     _publish();
-    _syncRequestSubscription ??=
-        _repository.onSyncRequested.listen((_) => syncNow());
+    _syncRequestSubscription ??= _repository.onSyncRequested.listen(
+      (_) => syncNow(),
+    );
     _retryTimer ??= Timer.periodic(_retryInterval, (_) => syncNow());
     _refreshTimer ??= Timer.periodic(_refreshInterval, (_) => syncNow());
     _connectivityTimer ??= Timer.periodic(
-      const Duration(seconds: 5), (_) => _checkConnectivity());
+      const Duration(seconds: 5),
+      (_) => _checkConnectivity(),
+    );
     unawaited(syncNow());
   }
 
@@ -147,7 +151,7 @@ class SyncEngine {
   Future<void> _drainQueue(String userId) async {
     final operations = await _db.pendingOperations(userId);
     for (final operation in operations) {
-      if (_disposed) return;
+      if (_disposed || _store.currentUserId != userId) return;
       try {
         switch (operation.type) {
           case PendingOperationType.withdraw:
@@ -164,8 +168,10 @@ class SyncEngine {
           case PendingOperationType.submit:
             final gameId = operation.gameId;
             if (gameId == null) {
-              await _store.markFailed(operation.idempotencyKey,
-                  'The queued submission is broken.');
+              await _store.markFailed(
+                operation.idempotencyKey,
+                'The queued submission is broken.',
+              );
               continue;
             }
             final submitted = await _source.submitScore(
@@ -183,16 +189,19 @@ class SyncEngine {
         _publish();
         // Keep the remaining operations queued; they retry on the next pass.
         return;
+      } on SessionExpiredException {
+        return; // Keep the operation for its owner after signing in again.
+      } on AuthException {
+        return;
+      } on ServerErrorException {
+        return; // Temporary server failure.
       } on DomainException catch (error) {
         if (operation.type == PendingOperationType.submit &&
             operation.scoreId < 0) {
           await _db.deleteScoreRow(operation.scoreId);
         }
 
-        await _store.markFailed(
-          operation.idempotencyKey,
-          error.message,
-        );
+        await _store.markFailed(operation.idempotencyKey, error.message);
       }
     }
   }
@@ -213,10 +222,13 @@ class SyncEngine {
         boards: boards,
         scores: scores,
       );
+      _refreshError = null;
       return true;
     } on NetworkException {
+      _refreshError = 'Cannot reach the server. Saved data is shown.';
       return false;
     } on DomainException {
+      _refreshError = 'Refresh failed. Saved data is shown. Please try again.';
       return false;
     }
   }
@@ -225,6 +237,7 @@ class SyncEngine {
     _repository.publishStatus(
       online: _online,
       syncing: syncing || _syncing,
+      refreshError: _refreshError,
     );
   }
 

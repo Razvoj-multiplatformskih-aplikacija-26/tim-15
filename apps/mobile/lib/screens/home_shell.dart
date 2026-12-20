@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../widgets/sync_status_chip.dart';
+import '../local/offline_scope.dart';
 
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key, required this.shell});
@@ -16,7 +17,6 @@ class HomeShell extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Scoreboard'),
         actions: [
-          const SyncStatusChip(),
           Builder(
             builder: (context) {
               final state = context.watch<AuthBloc>().state;
@@ -32,9 +32,8 @@ class HomeShell extends StatelessWidget {
                     IconButton(
                       tooltip: 'Sign out',
                       icon: const Icon(Icons.logout),
-                      onPressed: () => context
-                          .read<AuthBloc>()
-                          .add(const AuthLogout()),
+                      onPressed: () =>
+                          context.read<AuthBloc>().add(const AuthLogout()),
                     ),
                   ],
                 ),
@@ -43,17 +42,20 @@ class HomeShell extends StatelessWidget {
           ),
         ],
       ),
-      body: shell,
+      body: Column(
+        children: [
+          const SyncStatusChip(),
+          const _RefreshNotice(),
+          Expanded(child: shell),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
         onDestinationSelected: (index) {
           if (index == 1) {
             context.read<MyEntriesBloc>().add(const MyEntriesLoad());
           }
-          shell.goBranch(
-            index,
-            initialLocation: index == shell.currentIndex,
-          );
+          shell.goBranch(index, initialLocation: index == shell.currentIndex);
         },
         destinations: const [
           NavigationDestination(
@@ -68,6 +70,32 @@ class HomeShell extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RefreshNotice extends StatelessWidget {
+  const _RefreshNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final offline = OfflineScope.of(context);
+    if (offline == null) return const SizedBox.shrink();
+    return StreamBuilder<SyncStatus>(
+      stream: offline.watchSyncStatus(),
+      builder: (context, snapshot) {
+        final status = snapshot.data;
+        if (status?.refreshError == null) return const SizedBox.shrink();
+        return MaterialBanner(
+          content: Text(status!.refreshError!),
+          actions: [
+            TextButton(
+              onPressed: status.syncing ? null : offline.retrySync,
+              child: const Text('Retry'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

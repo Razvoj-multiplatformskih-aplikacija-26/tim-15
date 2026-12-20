@@ -16,12 +16,14 @@ class SyncStatus {
     required this.lastSyncedAt,
     this.cachePopulated = true,
     this.syncing = false,
+    this.refreshError,
   });
 
   final bool online;
   final DateTime? lastSyncedAt;
   final bool cachePopulated;
   final bool syncing;
+  final String? refreshError;
 }
 
 /// Whether the local cache already holds data for the signed-in user.

@@ -31,8 +31,7 @@ void main() {
     );
     request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
     if (token != null) {
-      request.headers
-          .set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }
     headers.forEach(request.headers.set);
     if (body != null) request.write(jsonEncode(body));
@@ -49,10 +48,7 @@ void main() {
     final response = await request(
       'POST',
       '/api/auth/login',
-      body: {
-        'username': username,
-        'password': password ?? '${username}123',
-      },
+      body: {'username': username, 'password': password ?? '${username}123'},
     );
     expect(
       response['status'],
@@ -70,8 +66,7 @@ void main() {
   /// Submits a fresh pending score for [token] on the given board, first
   /// withdrawing any pending submission so the one-pending-per-board rule
   /// never interferes.
-  Future<int> pendingSubmissionOf(
-      String token, int gameId, int value) async {
+  Future<int> pendingSubmissionOf(String token, int gameId, int value) async {
     final mine = await request('GET', '/api/scores/me', token: token);
     for (final entry in mine['body'] as List<dynamic>) {
       final score = entry as Map<String, dynamic>;
@@ -102,8 +97,11 @@ void main() {
     final pending = scores
         .where((score) => (score as Map<String, dynamic>)['state'] == 'pending')
         .toList();
-    expect(pending, hasLength(1),
-      reason: 'expected a single pending submission, got $pending');
+    expect(
+      pending,
+      hasLength(1),
+      reason: 'expected a single pending submission, got $pending',
+    );
     return pending.first as Map<String, dynamic>;
   }
 
@@ -111,11 +109,12 @@ void main() {
     final mine = await request('GET', '/api/scores/me', token: token);
     final scores = mine['body'] as List<dynamic>;
     final approved = scores
-        .where((score) => (score as Map<String, dynamic>)['state'] == 'approved')
+        .where(
+          (score) => (score as Map<String, dynamic>)['state'] == 'approved',
+        )
         .toList();
     expect(approved, isNotEmpty);
-    return (approved.first as Map<String, dynamic>)
-        .cast<String, dynamic>();
+    return (approved.first as Map<String, dynamic>).cast<String, dynamic>();
   }
 
   setUpAll(() async {
@@ -128,7 +127,7 @@ void main() {
       ),
     );
     database = await Database.open(
-        '${postgres.connectionString.split('?').first}?sslmode=disable',
+      '${postgres.connectionString.split('?').first}?sslmode=disable',
     );
     await runMigrations(database);
     await seedIfEmpty(database);
@@ -144,11 +143,12 @@ void main() {
             .cast<Map<String, dynamic>>();
     tetrisId =
         gamesList.firstWhere((game) => game['name'] == 'Tetris')['id'] as int;
-    cs2Id = gamesList.firstWhere(
-            (game) => game['name'] == 'CS2 Aim Trainer')
-        ['id'] as int;
-    final mine = (await request('GET', '/api/scores/me', token: guestToken))[
-        'body'] as List<dynamic>;
+    cs2Id =
+        gamesList.firstWhere((game) => game['name'] == 'CS2 Aim Trainer')['id']
+            as int;
+    final mine =
+        (await request('GET', '/api/scores/me', token: guestToken))['body']
+            as List<dynamic>;
     for (final score in mine) {
       final submission = score as Map<String, dynamic>;
       if (submission['state'] != 'pending') continue;
@@ -190,10 +190,12 @@ void main() {
     final response = await request('OPTIONS', '/api/auth/login');
     expect(response['status'], 204);
     expect(response['headers']['access-control-allow-origin'], ['*']);
-    expect(response['headers']['access-control-allow-methods'],
-        ['GET, POST, OPTIONS']);
-    expect(response['headers']['access-control-allow-headers'],
-        ['authorization, content-type, idempotency-key']);
+    expect(response['headers']['access-control-allow-methods'], [
+      'GET, POST, OPTIONS',
+    ]);
+    expect(response['headers']['access-control-allow-headers'], [
+      'authorization, content-type, idempotency-key',
+    ]);
   });
 
   test('requests without a session are rejected', () async {
@@ -325,8 +327,7 @@ void main() {
         body: {'value': value},
         token: token,
       );
-      expect(response['status'], 201,
-          reason: '$username: ${response['body']}');
+      expect(response['status'], 201, reason: '$username: ${response['body']}');
       final scoreId = (response['body'] as Map<String, dynamic>)['id'];
       final approve = await request(
         'POST',
@@ -359,11 +360,7 @@ void main() {
   });
 
   test('my scores only contains my submissions', () async {
-    final response = await request(
-      'GET',
-      '/api/scores/me',
-      token: guestToken,
-    );
+    final response = await request('GET', '/api/scores/me', token: guestToken);
     expect(response['status'], 200);
     final scores = response['body'] as List<dynamic>;
     expect(scores, isNotEmpty);
@@ -413,7 +410,7 @@ void main() {
       '/api/scores/$pendingId/approve',
       token: adminToken,
     );
-    expect(doubleApprove['status'], 409);
+    expect(doubleApprove['status'], 204);
   });
 
   test('other users cannot withdraw my score', () async {
@@ -479,16 +476,13 @@ void main() {
     // The modification replaces the value in place; there is still exactly
     // one submission for this board and user.
     final mine = await request('GET', '/api/scores/me', token: masaToken);
-    final tetrisSubmissions =
-        (mine['body'] as List<dynamic>)
-            .where((score) =>
-                (score as Map<String, dynamic>)['value'] == 8500)
-            .toList();
+    final tetrisSubmissions = (mine['body'] as List<dynamic>)
+        .where((score) => (score as Map<String, dynamic>)['value'] == 8500)
+        .toList();
     expect(tetrisSubmissions, hasLength(1));
   });
 
-  test('modify rejects out of range and capacity violating values',
-      () async {
+  test('modify rejects out of range and capacity violating values', () async {
     final masaToken = await login('masa');
     final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 7000);
 
@@ -546,42 +540,44 @@ void main() {
   });
 
   group('idempotent score operations', () {
-    test('replaying a withdraw with the same key has no extra effect',
-        () async {
-      final masaToken = await login('masa');
-      final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4900);
-      const key = 'test-withdraw-key-1';
-      final headers = {'idempotency-key': key};
+    test(
+      'replaying a withdraw with the same key has no extra effect',
+      () async {
+        final masaToken = await login('masa');
+        final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4900);
+        const key = 'test-withdraw-key-1';
+        final headers = {'idempotency-key': key};
 
-      final first = await request(
-        'POST',
-        '/api/scores/$scoreId/withdraw',
-        body: const <String, dynamic>{},
-        token: masaToken,
-        headers: headers,
-      );
-      expect(first['status'], 204);
+        final first = await request(
+          'POST',
+          '/api/scores/$scoreId/withdraw',
+          body: const <String, dynamic>{},
+          token: masaToken,
+          headers: headers,
+        );
+        expect(first['status'], 204);
 
-      // The replay returns the original outcome instead of conflicting with
-      // the archived state.
-      final replay = await request(
-        'POST',
-        '/api/scores/$scoreId/withdraw',
-        body: const <String, dynamic>{},
-        token: masaToken,
-        headers: headers,
-      );
-      expect(replay['status'], 204);
+        // The replay returns the original outcome instead of conflicting with
+        // the archived state.
+        final replay = await request(
+          'POST',
+          '/api/scores/$scoreId/withdraw',
+          body: const <String, dynamic>{},
+          token: masaToken,
+          headers: headers,
+        );
+        expect(replay['status'], 204);
 
-      // A later, non-idempotent withdrawal of the same score still fails,
-      // proving the effect was applied only once.
-      final plain = await request(
-        'POST',
-        '/api/scores/$scoreId/withdraw',
-        token: masaToken,
-      );
-      expect(plain['status'], 409);
-    });
+        // A later, non-idempotent withdrawal of the same score still fails,
+        // proving the effect was applied only once.
+        final plain = await request(
+          'POST',
+          '/api/scores/$scoreId/withdraw',
+          token: masaToken,
+        );
+        expect(plain['status'], 409);
+      },
+    );
 
     test('reusing a key with a different body is rejected', () async {
       final masaToken = await login('masa');
@@ -643,8 +639,7 @@ void main() {
       expect(stolen['status'], 409);
     });
 
-    test('a failed operation releases its key for a corrected retry',
-        () async {
+    test('a failed operation releases its key for a corrected retry', () async {
       final masaToken = await login('masa');
       final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4700);
       const key = 'test-release-key';
@@ -673,66 +668,62 @@ void main() {
     });
   });
 
-  test('replaying a submission with the same key has no extra effect',
-      () async {
-    const key = 'test-submit-key-1';
-    final headers = {'idempotency-key': key};
-    final filipToken = await login('filip');
+  test(
+    'replaying a submission with the same key has no extra effect',
+    () async {
+      const key = 'test-submit-key-1';
+      final headers = {'idempotency-key': key};
+      final filipToken = await login('filip');
 
-    final first = await request(
-      'POST',
-      '/api/games/$cs2Id/scores',
-      body: {'value': 3},
-      token: filipToken,
-      headers: headers,
-    );
-    expect(first['status'], 201, reason: '${first['body']}');
-    final firstId = (first['body'] as Map<String, dynamic>)['id'];
+      final first = await request(
+        'POST',
+        '/api/games/$cs2Id/scores',
+        body: {'value': 3},
+        token: filipToken,
+        headers: headers,
+      );
+      expect(first['status'], 201, reason: '${first['body']}');
+      final firstId = (first['body'] as Map<String, dynamic>)['id'];
 
-    // Same key and body: the original submission is returned and no
-    // second score is created.
-    final replay = await request(
-      'POST',
-      '/api/games/$cs2Id/scores',
-      body: {'value': 3},
-      token: filipToken,
-      headers: headers,
-    );
-    expect(replay['status'], 200);
-    expect((replay['body'] as Map<String, dynamic>)['id'], firstId);
+      // Same key and body: the original submission is returned and no
+      // second score is created.
+      final replay = await request(
+        'POST',
+        '/api/games/$cs2Id/scores',
+        body: {'value': 3},
+        token: filipToken,
+        headers: headers,
+      );
+      expect(replay['status'], 201);
+      expect((replay['body'] as Map<String, dynamic>)['id'], firstId);
 
-    final mine = await request('GET', '/api/scores/me',
-        token: filipToken);
-    final cs2Pending = ((mine['body'] as List<dynamic>))
-        .where((score) {
-          final entry = score as Map<String, dynamic>;
-          return entry['state'] == 'pending' &&
-              (entry['board'] as Map<String, dynamic>)['game']['id'] ==
-                  cs2Id;
-        })
-        .toList();
-    expect(cs2Pending, hasLength(1));
+      final mine = await request('GET', '/api/scores/me', token: filipToken);
+      final cs2Pending = ((mine['body'] as List<dynamic>)).where((score) {
+        final entry = score as Map<String, dynamic>;
+        return entry['state'] == 'pending' &&
+            (entry['board'] as Map<String, dynamic>)['game']['id'] == cs2Id;
+      }).toList();
+      expect(cs2Pending, hasLength(1));
 
-    // The key is bound to one user: another user cannot reuse it.
-    final stolen = await request(
-      'POST',
-      '/api/games/$cs2Id/scores',
-      body: {'value': 3},
-      token: await login('tara'),
-      headers: headers,
-    );
-    expect(stolen['status'], 409);
-  });
+      // The key is bound to one user: another user cannot reuse it.
+      final stolen = await request(
+        'POST',
+        '/api/games/$cs2Id/scores',
+        body: {'value': 3},
+        token: await login('tara'),
+        headers: headers,
+      );
+      expect(stolen['status'], 409);
+    },
+  );
 
-  test('replaying a submission with a different body is rejected',
-      () async {
+  test('replaying a submission with a different body is rejected', () async {
     const key = 'test-submit-key-2';
     final headers = {'idempotency-key': key};
     final filipToken = await login('filip');
 
     // Withdraw the pending CS2 submission so a fresh one can be made.
-    final mine = await request('GET', '/api/scores/me',
-        token: filipToken);
+    final mine = await request('GET', '/api/scores/me', token: filipToken);
     for (final entry in mine['body'] as List<dynamic>) {
       final entryMap = entry as Map<String, dynamic>;
       if (entryMap['state'] != 'pending') continue;
@@ -766,9 +757,50 @@ void main() {
     expect(errorOf(mismatch)['code'], 'conflict');
   });
 
+  test(
+    'withdraw and admin decision conflict; repeated intent succeeds',
+    () async {
+      final token = await login('masa');
+      final id = await pendingSubmissionOf(token, tetrisId, 4200);
+      final withdrawn = await request(
+        'POST',
+        '/api/scores/$id/withdraw',
+        token: token,
+      );
+      expect(withdrawn['status'], 204);
+      final decision = await request(
+        'POST',
+        '/api/scores/$id/approve',
+        token: adminToken,
+      );
+      expect(decision['status'], 409);
+
+      final next = await pendingSubmissionOf(token, tetrisId, 4300);
+      final approved = await request(
+        'POST',
+        '/api/scores/$next/approve',
+        token: adminToken,
+      );
+      expect(approved['status'], 204);
+      final repeated = await request(
+        'POST',
+        '/api/scores/$next/approve',
+        token: adminToken,
+      );
+      expect(repeated['status'], 204);
+      final rejected = await request(
+        'POST',
+        '/api/scores/$next/reject',
+        token: adminToken,
+      );
+      expect(rejected['status'], 409);
+    },
+  );
   test('unknown routes return 404', () async {
     final response = await request('GET', '/api/nope', token: guestToken);
     expect(response['status'], 404);
     expect(errorOf(response)['code'], 'not_found');
   });
 }
+
+

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:relic/relic.dart';
 import 'package:scoreboard_api/scoreboard_api.dart';
 
@@ -12,13 +14,13 @@ const _gameId = IntPathParam(#gameId);
 
 String? idempotencyKeyOf(Request request) {
   final values = request.headers['idempotency-key'];
-  final value =
-      (values == null || values.isEmpty) ? null : values.first;
+  final value = (values == null || values.isEmpty) ? null : values.first;
   final trimmed = value?.trim();
   if (trimmed == null || trimmed.isEmpty) return null;
   if (trimmed.length > 128) {
     throw const ServerApiException.validation(
-        'The idempotency key is too long.');
+      'The idempotency key is too long.',
+    );
   }
   return trimmed;
 }
@@ -41,8 +43,7 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
     final id = request.pathParameters.get(_scoreId);
     final score = await services.scores.score(id);
     if (score == null) {
-      throw const ServerApiException.notFound(
-          'The submission does not exist.');
+      throw const ServerApiException.notFound('The submission does not exist.');
     }
     return jsonResponse(score.toJson());
   });
@@ -54,8 +55,7 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
     final body = decodeJsonBody(rawBody);
     final value = integerBodyValue(body, 'value');
     if (value == null) {
-      throw const ServerApiException.validation(
-          'The result must be a number.');
+      throw const ServerApiException.validation('The result must be a number.');
     }
     final key = idempotencyKeyOf(request);
     Future<ScoreDto> apply() => services.scores.submit(actor, gameId, value);
@@ -66,10 +66,18 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
     final outcome = await services.idempotency.guard(
       key,
       actor.user.id.toString(),
-      IdempotencyRepository.hashBody(rawBody),
+      IdempotencyRepository.hashBody('submit:$gameId:$rawBody'),
       apply,
       resultId: (score) => score.id,
+      responseJson: (score) => jsonEncode(score.toJson()),
+      responseStatus: 201,
     );
+    if (!outcome.applied && outcome.responseJson != null) {
+      return jsonResponse(
+        jsonDecode(outcome.responseJson!),
+        status: outcome.responseStatus ?? 200,
+      );
+    }
     if (!outcome.applied) {
       // Replay of an accepted submission: return the score created by the
       // first request instead of creating another one.
@@ -79,8 +87,9 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
         if (score != null) return jsonResponse(score.toJson());
       }
       throw const ServerApiException.conflict(
-          'This idempotency key was already used, but its result could not '
-          'be determined.');
+        'This idempotency key was already used, but its result could not '
+        'be determined.',
+      );
     }
     return jsonResponse(outcome.result!.toJson(), status: 201);
   });
@@ -99,21 +108,16 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
     final outcome = await services.idempotency.guard(
       key,
       actor.user.id.toString(),
-      IdempotencyRepository.hashBody(rawBody),
+      IdempotencyRepository.hashBody('withdraw:$id:$rawBody'),
       apply,
     );
+    if (!outcome.applied && outcome.responseJson != null) {
+      return jsonResponse(
+        jsonDecode(outcome.responseJson!),
+        status: outcome.responseStatus ?? 200,
+      );
+    }
     if (!outcome.applied) {
-      // Same key and body as an already processed request: report the
-      // original outcome without applying the withdrawal again. A later
-      // withdraw of the same submission (now archived) must still conflict,
-      // so verify the submission really is archived.
-      final score = await services.scores.score(id);
-      if (score == null ||
-          score.state != ScoreStateDto.archived) {
-        throw const ServerApiException.conflict(
-            'This idempotency key was already used, but the request did not '
-            'take effect.');
-      }
       return Response.noContent();
     }
     return outcome.result as Response;
@@ -126,33 +130,37 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
     final body = decodeJsonBody(rawBody);
     final value = integerBodyValue(body, 'value');
     if (value == null) {
-      throw const ServerApiException.validation(
-          'The result must be a number.');
+      throw const ServerApiException.validation('The result must be a number.');
     }
     final key = idempotencyKeyOf(request);
-    Future<Response> apply() async {
-      final score = await services.scores.modify(actor, id, value);
-      return jsonResponse(score.toJson());
-    }
+    Future<ScoreDto> apply() => services.scores.modify(actor, id, value);
 
-    if (key == null) return apply();
+    if (key == null) return jsonResponse((await apply()).toJson());
     final outcome = await services.idempotency.guard(
       key,
       actor.user.id.toString(),
-      IdempotencyRepository.hashBody(rawBody),
+      IdempotencyRepository.hashBody('modify:$id:$rawBody'),
       apply,
+      responseJson: (score) => jsonEncode(score.toJson()),
     );
+    if (!outcome.applied && outcome.responseJson != null) {
+      return jsonResponse(
+        jsonDecode(outcome.responseJson!),
+        status: outcome.responseStatus ?? 200,
+      );
+    }
     if (!outcome.applied) {
       // Replay of an accepted request: return the current score, which the
       // first application already updated - never modify it twice.
       final score = await services.scores.score(id);
       if (score == null) {
         throw const ServerApiException.notFound(
-            'The submission does not exist.');
+          'The submission does not exist.',
+        );
       }
       return jsonResponse(score.toJson());
     }
-    return outcome.result as Response;
+    return jsonResponse(outcome.result!.toJson());
   });
 
   app.post(RoutePatterns.approve, (request) async {

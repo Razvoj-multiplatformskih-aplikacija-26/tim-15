@@ -23,11 +23,11 @@ class OfflineRepository implements Repository, ScoreboardCache {
     required ConnectivityChecker connectivity,
     required ScoreboardSource source,
     Uuid? uuid,
-  })  : _db = db,
-        _store = store,
-        _connectivity = connectivity,
-        _source = source,
-        _uuid = uuid ?? const Uuid();
+  }) : _db = db,
+       _store = store,
+       _connectivity = connectivity,
+       _source = source,
+       _uuid = uuid ?? const Uuid();
 
   final AppDatabase _db;
   final OfflineScoreboardStore _store;
@@ -46,6 +46,8 @@ class OfflineRepository implements Repository, ScoreboardCache {
   /// The [SyncEngine] listens to it.
   Stream<void> get onSyncRequested => _syncRequests.stream;
 
+  void retrySync() => _syncRequests.add(null);
+
   /// Queued operations of the signed-in user, for status indicators.
   Stream<List<PendingOperation>> watchMyPending() {
     final userId = _currentUser?.id ?? _store.currentUserId;
@@ -53,19 +55,18 @@ class OfflineRepository implements Repository, ScoreboardCache {
     return _store.watchPending(userId);
   }
 
-  Future<List<({String key, String message})>>
-  failedOperations(String userId) =>
-      _db.failedOperations(userId);
+  Future<List<({String key, String message})>> failedOperations(
+    String userId,
+  ) => _db.failedOperations(userId);
 
   Future<void> acknowledgeFailedOperation(
-      String userId,
-      String idempotencyKey,
-      ) =>
-      _db.acknowledgeFailedOperation(userId, idempotencyKey);
+    String userId,
+    String idempotencyKey,
+  ) => _db.acknowledgeFailedOperation(userId, idempotencyKey);
 
-  Stream<List<({String key, String message})>>
-  watchFailedOperations(String userId) =>
-      _db.watchFailedOperations(userId);
+  Stream<List<({String key, String message})>> watchFailedOperations(
+    String userId,
+  ) => _db.watchFailedOperations(userId);
 
   /// Id of the signed-in user, for UI ownership checks.
   String? get currentUserOrNullId => _currentUser?.id ?? _store.currentUserId;
@@ -78,17 +79,24 @@ class OfflineRepository implements Repository, ScoreboardCache {
   }
 
   /// Publishes a connectivity/sync status update to cache observers.
-  void publishStatus({required bool online, bool syncing = false}) {
-    _store.publishStatus(SyncStatus(
-      online: online,
-      lastSyncedAt: _store.lastSyncedAt,
-      syncing: syncing,
-    ));
+  void publishStatus({
+    required bool online,
+    bool syncing = false,
+    String? refreshError,
+  }) {
+    _store.publishStatus(
+      SyncStatus(
+        online: online,
+        lastSyncedAt: _store.lastSyncedAt,
+        syncing: syncing,
+        refreshError: refreshError,
+      ),
+    );
   }
 
-// ---------------------------------------------------------------------------
-// Repository reads - served exclusively from the local database
-// ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Repository reads - served exclusively from the local database
+  // ---------------------------------------------------------------------------
 
   @override
   User get currentUser {
@@ -115,8 +123,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
   }
 
   @override
-  Future<List<Score>> fetchLeaderboard(int gameId) =>
-      _db.leaderboardOf(gameId);
+  Future<List<Score>> fetchLeaderboard(int gameId) => _db.leaderboardOf(gameId);
 
   @override
   Future<Score?> fetchScore(int id) => _db.scoreById(id);
@@ -128,30 +135,37 @@ class OfflineRepository implements Repository, ScoreboardCache {
   Future<List<Score>> fetchAllScores() => _db.allScoresCached();
 
   @override
-  Future<void> approveScore(int id) async =>
-      throw PermissionDeniedException(
-          'Only administrators can approve submissions.');
+  Future<void> approveScore(int id) async => throw PermissionDeniedException(
+    'Only administrators can approve submissions.',
+  );
 
   @override
-  Future<void> rejectScore(int id) async =>
-      throw PermissionDeniedException(
-          'Only administrators can reject submissions.');
+  Future<void> rejectScore(int id) async => throw PermissionDeniedException(
+    'Only administrators can reject submissions.',
+  );
 
-// ---------------------------------------------------------------------------
-// Mutations
-// ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Mutations
+  // ---------------------------------------------------------------------------
 
   @override
-  Future<Score> submitScore(int gameId, int value,
-      {String? idempotencyKey}) async {
+  Future<Score> submitScore(
+    int gameId,
+    int value, {
+    String? idempotencyKey,
+  }) async {
     if (!_submittingGames.add(gameId)) {
-      throw ConflictException('A submission is already being sent for this game.');
+      throw ConflictException(
+        'A submission is already being sent for this game.',
+      );
     }
     try {
       final key = idempotencyKey ?? _uuid.v4();
       final mine = await _db.myScoresOf(currentUser.id);
-      if (mine.any((score) => score.board.game.id == gameId &&
-          score.state == ScoreState.pending)) {
+      if (mine.any(
+        (score) =>
+            score.board.game.id == gameId && score.state == ScoreState.pending,
+      )) {
         throw ConflictException(
           'You already have a pending submission for this game. '
           'Withdraw it or wait for an admin decision.',
@@ -159,7 +173,11 @@ class OfflineRepository implements Repository, ScoreboardCache {
       }
       if (idempotencyKey == null && await _connectivity.isOnline()) {
         try {
-          final score = await _source.submitScore(gameId, value, idempotencyKey: key);
+          final score = await _source.submitScore(
+            gameId,
+            value,
+            idempotencyKey: key,
+          );
           await _store.upsertScore(score);
           return score;
         } on NetworkException {
@@ -179,8 +197,11 @@ class OfflineRepository implements Repository, ScoreboardCache {
   /// and the sync engine can all find the pending submission. The queue row
   /// and the placeholder row are removed once the server accepted (or
   /// permanently rejected) it.
-  Future<Score> _queueSubmission(int gameId, int value,
-      {required String idempotencyKey}) async {
+  Future<Score> _queueSubmission(
+    int gameId,
+    int value, {
+    required String idempotencyKey,
+  }) async {
     final user = currentUser;
     final board = await _db.boardByGameId(gameId);
     if (board == null) throw NotFoundException('The game does not exist.');
@@ -246,15 +267,17 @@ class OfflineRepository implements Repository, ScoreboardCache {
     // the queue instead of being modified remotely.
     final queued = await _pendingSubmission(scoreId);
     if (queued != null) {
-      await _db.enqueueOperation(PendingOperation(
-        idempotencyKey: queued.idempotencyKey,
-        userId: queued.userId,
-        type: queued.type,
-        scoreId: queued.scoreId,
-        value: value,
-        gameId: queued.gameId,
-        createdAt: queued.createdAt,
-      ));
+      await _db.enqueueOperation(
+        PendingOperation(
+          idempotencyKey: queued.idempotencyKey,
+          userId: queued.userId,
+          type: queued.type,
+          scoreId: queued.scoreId,
+          value: value,
+          gameId: queued.gameId,
+          createdAt: queued.createdAt,
+        ),
+      );
       await _store.applyLocalState(
         scoreId: scoreId,
         value: value,
@@ -266,11 +289,11 @@ class OfflineRepository implements Repository, ScoreboardCache {
 
     if (existing.user.id != user.id) {
       throw PermissionDeniedException(
-          'You can only modify your own submissions.');
+        'You can only modify your own submissions.',
+      );
     }
     if (!canModify(existing.state)) {
-      throw ConflictException(
-          'This submission can no longer be modified.');
+      throw ConflictException('This submission can no longer be modified.');
     }
 
     final operation = PendingOperation(
@@ -312,11 +335,11 @@ class OfflineRepository implements Repository, ScoreboardCache {
 
     if (existing.user.id != user.id) {
       throw PermissionDeniedException(
-          'You can only withdraw your own submissions.');
+        'You can only withdraw your own submissions.',
+      );
     }
     if (!canWithdraw(existing.state)) {
-      throw ConflictException(
-          'This submission can no longer be withdrawn.');
+      throw ConflictException('This submission can no longer be withdrawn.');
     }
 
     final operation = PendingOperation(
@@ -337,9 +360,9 @@ class OfflineRepository implements Repository, ScoreboardCache {
     _syncRequests.add(null);
   }
 
-// ---------------------------------------------------------------------------
-// ScoreboardCache - delegates to the store
-// ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // ScoreboardCache - delegates to the store
+  // ---------------------------------------------------------------------------
 
   @override
   Future<CacheState> cacheState() => _store.cacheState();
@@ -371,17 +394,14 @@ class OfflineRepository implements Repository, ScoreboardCache {
   DateTime? get lastSyncedAt => _store.lastSyncedAt;
 
   @override
-  Future<void> setLastSyncedAt(DateTime time) =>
-      _store.setLastSyncedAt(time);
+  Future<void> setLastSyncedAt(DateTime time) => _store.setLastSyncedAt(time);
 
   @override
   Future<void> replaceCatalogue({
     required List<Game> games,
     required Map<int, Board> boards,
     required List<Score> scores,
-  }) =>
-      _store.replaceCatalogue(
-          games: games, boards: boards, scores: scores);
+  }) => _store.replaceCatalogue(games: games, boards: boards, scores: scores);
 
   @override
   Future<void> upsertScore(Score score) => _store.upsertScore(score);
@@ -392,13 +412,12 @@ class OfflineRepository implements Repository, ScoreboardCache {
     ScoreState? state,
     int? value,
     DateTime? lastModified,
-  }) =>
-      _store.applyLocalState(
-        scoreId: scoreId,
-        state: state,
-        value: value,
-        lastModified: lastModified,
-      );
+  }) => _store.applyLocalState(
+    scoreId: scoreId,
+    state: state,
+    value: value,
+    lastModified: lastModified,
+  );
 
   @override
   Future<void> clearUserData() => _store.clearUserData();
@@ -425,16 +444,20 @@ abstract interface class ScoreboardSource {
 
   /// Submits a new score. [idempotencyKey] is only set when replaying a
   /// queued submission so the server applies it exactly once.
-  Future<Score> submitScore(int gameId, int value,
-      {String? idempotencyKey});
+  Future<Score> submitScore(int gameId, int value, {String? idempotencyKey});
 
   /// Remote counterpart of a queued modify operation.
-  Future<void> modifyScoreRemote(int scoreId, int value,
-      {required String idempotencyKey});
+  Future<void> modifyScoreRemote(
+    int scoreId,
+    int value, {
+    required String idempotencyKey,
+  });
 
   /// Remote counterpart of a queued withdraw operation.
-  Future<void> withdrawScoreRemote(int scoreId,
-      {required String idempotencyKey});
+  Future<void> withdrawScoreRemote(
+    int scoreId, {
+    required String idempotencyKey,
+  });
 
   /// Cheap reachability probe used by the connectivity monitor.
   Future<bool> probeHealth();
@@ -451,13 +474,11 @@ abstract interface class OnlineScoreboardOperations {
 
   Future<List<Score>> fetchMyScores();
 
-  Future<Score> submitScore(int gameId, int value,
-      {String? idempotencyKey});
+  Future<Score> submitScore(int gameId, int value, {String? idempotencyKey});
 
   Future<void> withdrawScore(int scoreId, {String? idempotencyKey});
 
-  Future<void> modifyScore(int scoreId, int value,
-      {String? idempotencyKey});
+  Future<void> modifyScore(int scoreId, int value, {String? idempotencyKey});
 
   Future<void> health();
 }
@@ -467,8 +488,8 @@ class ApiScoreboardSource implements ScoreboardSource {
   ApiScoreboardSource({
     required OnlineScoreboardOperations operations,
     Duration? probeTimeout,
-  })  : _operations = operations,
-        _probeTimeout = probeTimeout ?? const Duration(seconds: 3);
+  }) : _operations = operations,
+       _probeTimeout = probeTimeout ?? const Duration(seconds: 3);
 
   final OnlineScoreboardOperations _operations;
   final Duration _probeTimeout;
@@ -487,20 +508,21 @@ class ApiScoreboardSource implements ScoreboardSource {
   Future<List<Score>> fetchMyScores() => _operations.fetchMyScores();
 
   @override
-  Future<Score> submitScore(int gameId, int value,
-          {String? idempotencyKey}) =>
+  Future<Score> submitScore(int gameId, int value, {String? idempotencyKey}) =>
       _operations.submitScore(gameId, value, idempotencyKey: idempotencyKey);
 
   @override
-  Future<void> modifyScoreRemote(int scoreId, int value,
-          {required String idempotencyKey}) =>
-      _operations.modifyScore(scoreId, value,
-          idempotencyKey: idempotencyKey);
+  Future<void> modifyScoreRemote(
+    int scoreId,
+    int value, {
+    required String idempotencyKey,
+  }) => _operations.modifyScore(scoreId, value, idempotencyKey: idempotencyKey);
 
   @override
-  Future<void> withdrawScoreRemote(int scoreId,
-          {required String idempotencyKey}) =>
-      _operations.withdrawScore(scoreId, idempotencyKey: idempotencyKey);
+  Future<void> withdrawScoreRemote(
+    int scoreId, {
+    required String idempotencyKey,
+  }) => _operations.withdrawScore(scoreId, idempotencyKey: idempotencyKey);
 
   @override
   Future<bool> probeHealth() async {
