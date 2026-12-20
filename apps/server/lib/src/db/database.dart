@@ -38,8 +38,18 @@ final class Database {
     }
   }
 
-  Future<T> tx<T>(FutureOr<T> Function(TxSession session) action) =>
-      _pool.runTx((session) async => action(session));
+  static final Object _transactionKey = Object();
+
+  Future<T> tx<T>(FutureOr<T> Function(TxSession session) action) {
+    final current = Zone.current[_transactionKey] as TxSession?;
+    if (current != null) return Future.sync(() => action(current));
+    return _pool.runTx(
+      (session) => runZoned(
+        () async => action(session),
+        zoneValues: {_transactionKey: session},
+      ),
+    );
+  }
 
   Future<void> close() => _pool.close();
 }

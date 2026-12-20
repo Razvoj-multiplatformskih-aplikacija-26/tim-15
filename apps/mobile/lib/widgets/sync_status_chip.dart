@@ -19,50 +19,24 @@ class SyncStatusChip extends StatelessWidget {
         final status = statusSnapshot.data;
         final online = status?.online ?? false;
         final lastSyncedAt = status?.lastSyncedAt;
-        final syncing = status?.syncing ?? false;
 
         return StreamBuilder<List<PendingOperation>>(
           stream: offline.watchMyPending(),
           builder: (context, pendingSnapshot) {
             final pendingCount = pendingSnapshot.data?.length ?? 0;
 
-            final tooltipParts = <String>[
-              online ? 'Connected' : 'Offline',
-              if (lastSyncedAt != null)
-                'Last sync: ${_formatTime(lastSyncedAt)}'
-              else
-                'Never synchronized',
-              if (pendingCount > 0)
-                '$pendingCount change(s) waiting to sync',
-            ];
-
-            return Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Tooltip(
-                message: tooltipParts.join('\n'),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      syncing
-                          ? Icons.sync
-                          : (online ? Icons.cloud_done : Icons.cloud_off),
-                      size: 18,
-                      color: online
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.error,
-                    ),
-                    if (pendingCount > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 2),
-                        child: Badge(
-                          label: Text('$pendingCount'),
-                          child: const Icon(Icons.pending_outlined, size: 16),
-                        ),
-                      ),
-                  ],
+            return Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(online ? Icons.cloud_done : Icons.cloud_off, size: 18),
+                Text(online ? ' Connected' : ' Offline'),
+                Text(
+                  lastSyncedAt == null
+                      ? ' · Never synced'
+                      : ' · Sync: ${_formatTime(lastSyncedAt)}',
                 ),
-              ),
+                if (pendingCount > 0) Text(' · Pending: $pendingCount'),
+              ],
             );
           },
         );
@@ -73,7 +47,8 @@ class SyncStatusChip extends StatelessWidget {
   String _formatTime(DateTime time) {
     final local = time.toLocal();
     final now = DateTime.now();
-    final sameDay = local.year == now.year &&
+    final sameDay =
+        local.year == now.year &&
         local.month == now.month &&
         local.day == now.day;
     final hh = local.hour.toString().padLeft(2, '0');
@@ -96,8 +71,9 @@ class PendingSyncBadge extends StatelessWidget {
     return StreamBuilder<List<PendingOperation>>(
       stream: offline.watchMyPending(),
       builder: (context, snapshot) {
-        final hasPending = (snapshot.data ?? const <PendingOperation>[])
-            .any((operation) => operation.scoreId == scoreId);
+        final hasPending = (snapshot.data ?? const <PendingOperation>[]).any(
+          (operation) => operation.scoreId == scoreId,
+        );
         if (!hasPending) return const SizedBox.shrink();
         return const Chip(
           visualDensity: VisualDensity.compact,

@@ -509,6 +509,53 @@ class AppDatabase extends _$AppDatabase {
         lastError: Value(message),
       ));
 
+  Future<List<({String key, String message})>>
+    failedOperations(String userId) async {
+      final rows = await (select(cachedOperations)
+        ..where((row) =>
+        row.userId.equals(userId) &
+        row.syncState.equals('failed'))
+        ..orderBy([
+              (row) => OrderingTerm.asc(row.createdAtMs),
+        ]))
+          .get();
+
+      return rows.map((row) => (
+      key: row.idempotencyKey,
+      message: row.lastError ?? 'The operation was rejected.',
+      )).toList();
+  }
+
+  Stream<List<({String key, String message})>>
+  watchFailedOperations(String userId) {
+    final query = select(cachedOperations)
+      ..where((row) =>
+      row.userId.equals(userId) &
+      row.syncState.equals('failed'))
+      ..orderBy([
+            (row) => OrderingTerm.asc(row.createdAtMs),
+      ]);
+
+    return query.watch().map(
+          (rows) => rows.map((row) => (
+      key: row.idempotencyKey,
+      message: row.lastError ?? 'The operation was rejected.',
+      )).toList(),
+    );
+  }
+
+  Future<void> acknowledgeFailedOperation(
+      String userId,
+      String idempotencyKey,
+      ) async {
+    await (delete(cachedOperations)
+      ..where((row) =>
+      row.userId.equals(userId) &
+      row.idempotencyKey.equals(idempotencyKey) &
+      row.syncState.equals('failed')))
+        .go();
+  }
+
   Future<int> failedOperationCount([String? userId]) async {
     final query = select(cachedOperations)
       ..where((row) => row.syncState.equals('failed'));

@@ -11,10 +11,7 @@ final class Migration {
 }
 
 const List<Migration> migrations = [
-  Migration(
-    1,
-    'Create core schema',
-    '''
+  Migration(1, 'Create core schema', '''
     CREATE TABLE users (
       id BIGSERIAL PRIMARY KEY,
       username TEXT NOT NULL UNIQUE,
@@ -55,12 +52,8 @@ const List<Migration> migrations = [
       expires_at TIMESTAMPTZ NOT NULL
     );
     CREATE INDEX idx_sessions_user ON sessions (user_id);
-    ''',
-  ),
-  Migration(
-    2,
-    'Separate board score maximum from ranking capacity',
-    '''
+    '''),
+  Migration(2, 'Separate board score maximum from ranking capacity', '''
     ALTER TABLE boards
       ADD COLUMN max_score INTEGER NOT NULL DEFAULT 1 CHECK (max_score > 0);
     ALTER TABLE boards
@@ -75,12 +68,8 @@ const List<Migration> migrations = [
     FROM games g
     WHERE g.id = b.game_id;
     ALTER TABLE boards DROP COLUMN limit_value;
-    ''',
-  ),
-  Migration(
-    3,
-    'Idempotency keys for offline score operations',
-    '''
+    '''),
+  Migration(3, 'Idempotency keys for offline score operations', '''
     CREATE TABLE idempotency_keys (
       idempotency_key TEXT PRIMARY KEY,
       user_id BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -88,16 +77,15 @@ const List<Migration> migrations = [
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX idx_idempotency_user ON idempotency_keys (user_id);
-    ''',
-  ),
-  Migration(
-    4,
-    'Remember the created resource of idempotent submissions',
-    '''
+    '''),
+  Migration(4, 'Remember the created resource of idempotent submissions', '''
     ALTER TABLE idempotency_keys
       ADD COLUMN result_id BIGINT REFERENCES scores (id);
-    ''',
-  ),
+    '''),
+  Migration(5, 'Store original idempotent responses', '''
+    ALTER TABLE idempotency_keys ADD COLUMN response_json TEXT;
+    ALTER TABLE idempotency_keys ADD COLUMN response_status INTEGER;
+    '''),
 ];
 
 Future<void> runMigrations(Database db) async {
@@ -109,10 +97,12 @@ Future<void> runMigrations(Database db) async {
       'applied_at TIMESTAMPTZ NOT NULL DEFAULT now())',
       queryMode: QueryMode.simple,
     );
-    final appliedRows =
-        await session.execute('SELECT version FROM schema_migrations');
-    final applied =
-        appliedRows.map((row) => row.toColumnMap()['version'] as int).toSet();
+    final appliedRows = await session.execute(
+      'SELECT version FROM schema_migrations',
+    );
+    final applied = appliedRows
+        .map((row) => row.toColumnMap()['version'] as int)
+        .toSet();
     for (final migration in migrations) {
       if (applied.contains(migration.version)) continue;
       await session.execute(migration.sql, queryMode: QueryMode.simple);

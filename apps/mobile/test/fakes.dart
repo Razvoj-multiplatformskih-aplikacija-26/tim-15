@@ -50,6 +50,7 @@ class RecordingSource implements ScoreboardSource {
   /// catalogue refreshes keep them, mirroring the real server.
   final serverSubmissions = <Score>[];
 
+  bool includeInitialSubmission = true;
   bool failWithNetwork = false;
   DomainException? failWithError;
 
@@ -83,7 +84,8 @@ class RecordingSource implements ScoreboardSource {
   Future<List<Score>> fetchMyScores() async {
     if (failWithNetwork) throw NetworkException('offline');
     return [
-      score(11, boardId: 10, value: 12, state: ScoreState.pending),
+      if (includeInitialSubmission)
+        score(11, boardId: 10, value: 12, state: ScoreState.pending),
       ...serverSubmissions,
     ];
   }

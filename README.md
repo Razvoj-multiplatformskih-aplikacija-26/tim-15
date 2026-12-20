@@ -1,4 +1,4 @@
-﻿# tim-15
+# tim-15
 
 ## Članovi tima
 
@@ -29,7 +29,7 @@ Korisnik može imati samo jedan upis na istom liderboardu, a svoj postojeći rez
 
 ### Rad bez mreže
 
-Korisnik može da povuče svoju prijavu sa liderboarda ili da sačuva izmenu svog rezultata dok je offline; izmena se čuva lokalno i sinhronizuje sa serverom kada se veza ponovo uspostavi.
+Korisnik može da povuče svoju prijavu dok je offline. Mobilna aplikacija čuva operaciju lokalno i sinhronizuje je kada se veza ponovo uspostavi. Može i da pošalje novu prijavu.
 
 ### Posao za osoblje
 
@@ -113,14 +113,13 @@ Mobilna aplikacija je offline klijent:
 
 ## Sinhronizacija i idempotentnost
 
-- Slanje novog rezultata, povlačenje (`withdraw`) i izmena rezultata
-  (`modify`) dostupni su i offline. Operacija se odmah primeni lokalno (UI
+- Slanje novog rezultata i povlačenje (`withdraw`) dostupni su i offline. Operacija se odmah primeni lokalno (UI
   se osvežava) i upisuje u **trajni red operacija** u SQLite bazi; novo
   slanje se prikazuje pod privremenom (negativnom) lokalnom oznakom dok se
   ne sinhronizuje.
 - Svaka operacija dobija **jedinstveni idempotency key** (UUID) koji se šalje
   kao `Idempotency-Key` zaglavlje uz `POST /api/games/:gameId/scores`,
-  `POST /api/scores/:id/withdraw` i `POST /api/scores/:id/modify`.
+  `POST /api/scores/:id/withdraw`.
 - Server pamti ključ vezan za korisnika i hash tela zahteva:
   - ponovljen zahtev sa **istim ključem i istim telom** vraća prvobitni
     odgovor bez ponovnog efekta;
@@ -128,8 +127,60 @@ Mobilna aplikacija je offline klijent:
     sa `409 conflict`.
 - `SyncEngine` automatski prazni red kada se veza ponovo uspostavi —
   uključujući i nakon restarta aplikacije, jer red živi u SQLite bazi.
-  Neuspešne operacije se automatski ponovo pokušavaju; pravila (opseg
+  Operacije sa mrežnom greškom se automatski ponovo pokušavaju; pravila (opseg
   rezultata, kapacitet liderboard-a) i dalje proverava server, a odbijene
   operacije se označavaju kao neuspešne i ne blokiraju red.
-- Izmena rezultata menja postojeći upis na licu mesta — ne kreira duplikat
-  upisa, u skladu sa pravilima sistema.
+
+
+### Pravila sukoba i oporavka
+
+Mobilna je izabrana jer igrač može biti van mreže dok želi da pošalje ili
+povuče prijavu. Backoffice koristi administratoru za pregled i odlučivanje
+nad aktuelnim stanjem i zahteva vezu sa serverom. Offline se prikazuju
+poslednji sačuvani podaci i promene čekaju u SQLite redu.
+
+Server prihvata prvu važeću prijavu na čekanju za korisnika i igru. Druga
+se odbija dok prva čeka odluku. Povlačenje i administratorska odluka
+zaključavaju zapis. Ako je prijava već povučena, administrator je ne može
+odobriti ili odbiti. Ako je odobrena, povlačenje je i dalje dozvoljeno
+prema pravilima stanja. Ponovljeno isto odobravanje ili odbijanje uspeva
+bez dodatne promene. Suprotna odluka za završenu prijavu se odbija.
+
+Red čuva ključ i korisnika. Posle mrežne greške pokušava ponovo pri povratku
+veze ili periodično, a odbijanje servera označava kao neuspešno i prestaje
+sa slanjem te operacije. Razlog ostaje u lokalnoj bazi do potvrde korisnika.
+Osvežavanje preuzima serversko stanje. Odjava čuva red, uklanja keš i
+operacije se šalju tek kada je njihov korisnik prijavljen.
+
+
+U korenu kloniranog repozitorijuma pokrenuti `flutter pub get`, zatim
+`docker compose up -d --build`. Proveriti `docker compose ps` i
+`http://localhost:8080/api/health`. Za Android emulator otvoriti
+`apps/mobile` i pokrenuti
+`flutter run --dart-define=SERVER_URL=http://10.0.2.2:8080`.
+Za web backoffice iz `apps/backoffice` pokrenuti
+`flutter run -d chrome --dart-define=SERVER_URL=http://localhost:8080`.
+
+U temi više igrača može menjati svoje prijave sa više uređaja. Za istog korisnika i igru server prihvata najviše jednu prijavu na čekanju.
+
+Demo nalozi su `filip / filip123`, `tara / tara123` i
+`admin / admin123`. Prvo se prijaviti dok server radi.
+
+Za proveru isključiti mrežu emulatora, ponovo otvoriti aplikaciju i dodati
+rezultat za igru bez prijave na čekanju. Ugasiti aplikaciju, ponovo je
+otvoriti i vratiti mrežu. Proveriti da je rezultat poslat jednom.
+Za sukob, dok je emulator offline, poslati drugi rezultat za istog korisnika
+i igru preko API-ja. Posle povezivanja proveriti poruku odbijanja i stanje
+na oba klijenta. Za oporavak pokrenuti `docker compose stop server`, dodati
+prijavu na telefonu, zatim `docker compose start server` i sačekati red.
+Za odjavu sa redom prijaviti drugog korisnika i proveriti da se prethodni
+red šalje tek po povratku prvog korisnika.
+
+Provera idempotentnosti i konflikata nalazi se u
+`apps/server/test/server_integration_test.dart`. Ključ se čuva na serveru
+bez automatskog isteka. Klijent proverava dostupnost na 5 sekundi, pokušava
+slanje pri pokretanju, novoj operaciji i povratku veze, kao i na 30 sekundi.
+Mrežna greška i privremena serverska greška ostavljaju operaciju u redu.
+Kod isteka prijave red čeka novu prijavu vlasnika. Poslovno odbijanje
+zaustavlja ponavljanje i čuva razlog do potvrde. Osvežavanje kataloga
+se dodatno pokreće na dva minuta.
