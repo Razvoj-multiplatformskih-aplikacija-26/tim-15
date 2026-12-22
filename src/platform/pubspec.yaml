@@ -13,6 +13,8 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_secure_storage: ^10.0.0
+  haptic_feedback:
+    path: ../../plugins/haptic_feedback
   scoreboard_api_client:
     path: ../api_client
   domain:

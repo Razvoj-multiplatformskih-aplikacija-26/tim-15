@@ -1,0 +1,24 @@
+name: haptic_feedback
+description: "Minimal native haptic feedback plugin for the Scoreboard Management System."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.5
+  flutter: ">=3.30.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.tim15.haptic_feedback
+        pluginClass: HapticFeedbackPlugin

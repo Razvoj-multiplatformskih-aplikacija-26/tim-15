@@ -10,6 +10,7 @@ workspace:
   - src/api
   - src/api_client
   - src/platform
+  - plugins/haptic_feedback
   - apps/server
   - apps/mobile
   - apps/backoffice

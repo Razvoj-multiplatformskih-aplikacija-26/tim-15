@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:scoreboard_api_client/scoreboard_api_client.dart';
 
 export 'secure_user_cache.dart';
+export 'score_feedback.dart';
 
 final class SecureTokenStore implements TokenStore {
   SecureTokenStore({FlutterSecureStorage? storage})

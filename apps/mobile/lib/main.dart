@@ -4,10 +4,11 @@ import 'package:domain/domain.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:scoreboard_api_client/scoreboard_api_client.dart';
-import 'package:scoreboard_platform/scoreboard_platform.dart';
+import 'package:scoreboard_platform/scoreboard_platform.dart' as platform;
 import 'package:scoreboard_system/local/api_operations.dart';
 import 'package:scoreboard_system/local/connectivity.dart';
 import 'package:scoreboard_system/local/db.dart';
+import 'package:scoreboard_system/local/native_feedback.dart';
 import 'package:scoreboard_system/local/offline_repository.dart';
 import 'package:scoreboard_system/local/offline_store.dart';
 import 'package:scoreboard_system/local/session_manager.dart';
@@ -24,8 +25,8 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   late final AuthBloc auth;
 
-  final tokenStore = SecureTokenStore();
-  final userStore = SecureUserCache();
+  final tokenStore = platform.SecureTokenStore();
+  final userStore = platform.SecureUserCache();
   final client = ScoreboardApiClient(
     http.Client(),
     baseUrl: Uri.parse(serverUrl),
@@ -45,6 +46,7 @@ void main() {
     store: store,
     connectivity: connectivity,
     source: source,
+    feedback: const NativeScoreFeedback(),
   );
   final engine = SyncEngine(
     db: db,

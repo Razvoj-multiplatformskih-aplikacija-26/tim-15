@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import 'connectivity.dart';
 import 'db.dart';
+import 'feedback.dart';
 import 'offline_store.dart';
 
 /// The mobile app's primary [Repository].
@@ -22,17 +23,20 @@ class OfflineRepository implements Repository, ScoreboardCache {
     required OfflineScoreboardStore store,
     required ConnectivityChecker connectivity,
     required ScoreboardSource source,
+    ScoreFeedback? feedback,
     Uuid? uuid,
   }) : _db = db,
        _store = store,
        _connectivity = connectivity,
        _source = source,
+       _feedback = feedback ?? const NoFeedback(),
        _uuid = uuid ?? const Uuid();
 
   final AppDatabase _db;
   final OfflineScoreboardStore _store;
   final ConnectivityChecker _connectivity;
   final ScoreboardSource _source;
+  final ScoreFeedback _feedback;
   final Uuid _uuid;
   final Set<int> _submittingGames = <int>{};
 
@@ -179,13 +183,16 @@ class OfflineRepository implements Repository, ScoreboardCache {
             idempotencyKey: key,
           );
           await _store.upsertScore(score);
+          await _feedback.scoreSubmitted();
           return score;
         } on NetworkException {
           publishStatus(online: false);
           // Queue the submission for synchronization.
         }
       }
-      return await _queueSubmission(gameId, value, idempotencyKey: key);
+      final score = await _queueSubmission(gameId, value, idempotencyKey: key);
+      await _feedback.scoreSubmitted();
+      return score;
     } finally {
       _submittingGames.remove(gameId);
     }
@@ -358,6 +365,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
       lastModified: operation.createdAt,
     );
     _syncRequests.add(null);
+    await _feedback.scoreWithdrawn();
   }
 
   // ---------------------------------------------------------------------------
