@@ -291,7 +291,7 @@ flutter test integration_test --dart-define=SERVER_URL=http://10.0.2.2:8080
   - web backoffice,
   - Windows backoffice **MSIX** (`flutter_distributor`),
   - javni sajt (server-rendered executable),
-  - **Docker** slika servera (na tagovima se objavljuje na GHCR),
+  - **Docker** slika servera (kao GH Actions artifact; `docker save` tar),
   - na tagovima `v*` sve artifacte izdaje na **GitHub Release**.
 
 Verzija se izvodi iz taga (`v1.2.3` → `--build-name=1.2.3`), a
