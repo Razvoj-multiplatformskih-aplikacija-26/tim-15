@@ -23,16 +23,33 @@ Future<void> main() async {
   final server = await app.serve(port: 18080);
   stdout.writeln('API on http://localhost:${server.port}');
 
-  final web = await Process.start(
-    '${Directory.current.parent.parent.path}/build_tmp/public_web.exe',
-    [],
-    environment: {
-      'API_BASE_URL': 'http://localhost:${server.port}',
-      'PORT': '18081',
-    },
-    mode: ProcessStartMode.inheritStdio,
-  );
-  await Future<void>.delayed(const Duration(seconds: 2));
+  final scriptDir = File.fromUri(Platform.script).parent;
+  final repoRoot = scriptDir.parent.parent.parent;
+  final exeName =
+      'public_web${Platform.isWindows ? '.exe' : ''}';
+  final webExe =
+      '${repoRoot.path}/build_tmp/$exeName';
+
+  Process? web;
+  if (File(webExe).existsSync()) {
+    web = await Process.start(
+      webExe,
+      [],
+      environment: {
+        'API_BASE_URL': 'http://localhost:${server.port}',
+        'PORT': '18081',
+      },
+      mode: ProcessStartMode.inheritStdio,
+    );
+    await Future<void>.delayed(const Duration(seconds: 2));
+  } else {
+    stdout.writeln(
+      'Public website executable not found at $webExe; starting the API '
+      'only. Build it first:\n'
+      '  dart compile exe apps/public_web/lib/main.dart '
+      '-o build_tmp/$exeName',
+    );
+  }
 
   Future<void> check(String url, {required bool expectOk}) async {
     final client = HttpClient();
@@ -48,13 +65,15 @@ Future<void> main() async {
   }
 
   await check('http://localhost:18080/api/games', expectOk: true);
-  await check('http://localhost:18081/', expectOk: true);
-  await check('http://localhost:18081/games/1', expectOk: true);
-  await check('http://localhost:18081/privacy', expectOk: true);
-  await check('http://localhost:18081/nope', expectOk: false);
-  await check('http://localhost:18081/styles', expectOk: true);
+  if (web != null) {
+    await check('http://localhost:18081/', expectOk: true);
+    await check('http://localhost:18081/games/1', expectOk: true);
+    await check('http://localhost:18081/privacy', expectOk: true);
+    await check('http://localhost:18081/nope', expectOk: false);
+    await check('http://localhost:18081/styles', expectOk: true);
+  }
 
-  web.kill(ProcessSignal.sigkill);
+  web?.kill(ProcessSignal.sigkill);
   await server.close(force: true);
   await database.close();
   await postgres.stop();

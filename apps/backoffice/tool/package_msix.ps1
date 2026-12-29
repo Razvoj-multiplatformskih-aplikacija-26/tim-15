@@ -6,9 +6,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Builds the Windows backoffice and packages it as an MSIX with the
-# Windows SDK's makeappx tool. The package is unsigned; signing can be
-# added later with signtool once a certificate is available.
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $project = Join-Path $repoRoot "apps\backoffice"
@@ -29,7 +26,6 @@ if (-not (Test-Path $release)) {
     throw "Windows release output not found at $release"
 }
 
-# Find the built executable (named after the pubspec).
 $exe = Get-ChildItem $release -Filter *.exe | Select-Object -First 1
 if (-not $exe) { throw "No executable found in $release" }
 
@@ -68,8 +64,6 @@ $manifest = @"
 </Package>
 "@
 
-# The VisualElements logos are required by the schema; generate simple
-# placeholder PNGs when the Flutter template did not provide them.
 $assets = Join-Path $stage "Assets"
 New-Item -ItemType Directory -Force -Path $assets | Out-Null
 

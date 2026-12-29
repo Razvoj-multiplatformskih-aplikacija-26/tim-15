@@ -1,6 +1,3 @@
-# The repository is a Dart workspace whose members include Flutter apps,
-# so dependency resolution needs the Flutter SDK. The compiled server
-# executable is self-contained, hence the tiny runtime image.
 FROM jfxs/flutter:3.50.3-001 AS build
 
 WORKDIR /app
@@ -8,7 +5,6 @@ WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
 COPY src src
 COPY plugins plugins
-# Workspace resolution requires every member directory to be present.
 COPY apps apps
 
 RUN dart pub get

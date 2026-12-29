@@ -48,7 +48,6 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          # AGP 9.x requires a recent JDK; the app itself still targets 17.
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
@@ -143,7 +142,6 @@ jobs:
     needs: version
     steps:
       - uses: actions/checkout@v7
-      # Workspace resolution needs the Flutter SDK (Flutter app members).
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
