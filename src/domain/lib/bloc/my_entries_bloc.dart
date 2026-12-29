@@ -90,7 +90,7 @@ class MyEntriesModify extends MyEntriesEvent {
   final int value;
 }
 
-/// Internal: a change in the locally cached submissions.
+
 class _MyScoresCacheUpdated extends MyEntriesEvent {
   const _MyScoresCacheUpdated(this.scores);
 
@@ -132,11 +132,9 @@ class MyEntriesBloc extends Bloc<MyEntriesEvent, MyEntriesState> {
     if (cache != null && userId != null) {
       await _myScoresSubscription?.cancel();
       _myScoresSubscription = cache.watchMyScores(userId).listen(
-          // Cache updates are replayed as events so they can be emitted
-          // safely after the load handler completed.
+
           (scores) => add(_MyScoresCacheUpdated(scores)));
-      // With the offline repository the entries come exclusively from the
-      // local cache.
+
       emit(MyEntriesLoaded(await _repository.fetchMyScores()));
       return;
     }

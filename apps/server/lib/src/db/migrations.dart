@@ -86,6 +86,9 @@ const List<Migration> migrations = [
     ALTER TABLE idempotency_keys ADD COLUMN response_json TEXT;
     ALTER TABLE idempotency_keys ADD COLUMN response_status INTEGER;
     '''),
+  Migration(6, 'Allow account deletion by detaching personal scores', '''
+    ALTER TABLE scores ALTER COLUMN user_id DROP NOT NULL;
+    '''),
 ];
 
 Future<void> runMigrations(Database db) async {

@@ -8,15 +8,7 @@ import 'db.dart';
 import 'feedback.dart';
 import 'offline_store.dart';
 
-/// The mobile app's primary [Repository].
-///
-/// Read operations are served exclusively from the local Drift cache, which
-/// keeps the overview and detail screens fully offline-capable and reactive.
-/// The offline-capable mutations (withdraw and modify) are stored in the
-/// persistent queue with a unique idempotency key and applied optimistically
-/// to the cache, so the UI reflects them immediately. The [SyncEngine]
-/// replays the queue against the server whenever connectivity returns,
-/// including after an application restart.
+
 class OfflineRepository implements Repository, ScoreboardCache {
   OfflineRepository({
     required AppDatabase db,
@@ -46,13 +38,12 @@ class OfflineRepository implements Repository, ScoreboardCache {
 
   OfflineScoreboardStore get store => _store;
 
-  /// Fires whenever a queued operation should be synchronized immediately.
-  /// The [SyncEngine] listens to it.
+
   Stream<void> get onSyncRequested => _syncRequests.stream;
 
   void retrySync() => _syncRequests.add(null);
 
-  /// Queued operations of the signed-in user, for status indicators.
+
   Stream<List<PendingOperation>> watchMyPending() {
     final userId = _currentUser?.id ?? _store.currentUserId;
     if (userId == null) return Stream.value(const []);
@@ -72,17 +63,16 @@ class OfflineRepository implements Repository, ScoreboardCache {
     String userId,
   ) => _db.watchFailedOperations(userId);
 
-  /// Id of the signed-in user, for UI ownership checks.
+
   String? get currentUserOrNullId => _currentUser?.id ?? _store.currentUserId;
 
-  /// Sets the signed-in user; the user id is embedded into every queued
-  /// operation so operations always stay associated with the right account.
+
   void setUser(User? user) {
     _currentUser = user;
     unawaited(_store.setUser(user?.id));
   }
 
-  /// Publishes a connectivity/sync status update to cache observers.
+
   void publishStatus({
     required bool online,
     bool syncing = false,
@@ -98,9 +88,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Repository reads - served exclusively from the local database
-  // ---------------------------------------------------------------------------
+
 
   @override
   User get currentUser {
@@ -148,9 +136,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
     'Only administrators can reject submissions.',
   );
 
-  // ---------------------------------------------------------------------------
-  // Mutations
-  // ---------------------------------------------------------------------------
+
 
   @override
   Future<Score> submitScore(
@@ -187,7 +173,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
           return score;
         } on NetworkException {
           publishStatus(online: false);
-          // Queue the submission for synchronization.
+
         }
       }
       final score = await _queueSubmission(gameId, value, idempotencyKey: key);
@@ -198,12 +184,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
     }
   }
 
-  /// Stores a not-yet-accepted submission in the persistent queue and shows
-  /// it in the UI right away under a local placeholder id. The queue row
-  /// carries that placeholder as its score id, so the UI, later withdrawals
-  /// and the sync engine can all find the pending submission. The queue row
-  /// and the placeholder row are removed once the server accepted (or
-  /// permanently rejected) it.
+
   Future<Score> _queueSubmission(
     int gameId,
     int value, {
@@ -239,8 +220,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
     return placeholder;
   }
 
-  /// Deterministic negative placeholder ids for locally queued submissions,
-  /// so they survive application restarts without colliding with server ids.
+
   Future<int> _nextTemporaryScoreId() async {
     final key = 'temp_score_seq';
     final current = int.tryParse(await _db.readMeta(key) ?? '') ?? 0;
@@ -249,7 +229,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
     return -next;
   }
 
-  /// The queued submission operation for placeholder [scoreId], if any.
+
   Future<PendingOperation?> _pendingSubmission(int scoreId) async {
     if (scoreId >= 0) return null;
     final operations = await _db.pendingOperations(currentUser.id);
@@ -270,8 +250,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
       throw NotFoundException('The submission does not exist.');
     }
 
-    // A submission that never reached the server yet is simply updated in
-    // the queue instead of being modified remotely.
+
     final queued = await _pendingSubmission(scoreId);
     if (queued != null) {
       await _db.enqueueOperation(
@@ -312,8 +291,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
       createdAt: DateTime.now().toUtc(),
     );
     await _db.enqueueOperation(operation);
-    // Optimistic local update: the UI reflects the change immediately while
-    // the operation waits in the persistent queue.
+
     await _store.applyLocalState(
       scoreId: scoreId,
       value: value,
@@ -331,8 +309,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
       throw NotFoundException('The submission does not exist.');
     }
 
-    // A submission that never reached the server is withdrawn by removing
-    // its placeholder and dropping the queued operation entirely.
+
     final queued = await _pendingSubmission(id);
     if (queued != null) {
       await _db.deleteScoreRow(id);
@@ -357,8 +334,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
       createdAt: DateTime.now().toUtc(),
     );
     await _db.enqueueOperation(operation);
-    // Optimistic local update: the UI reflects the withdrawal immediately
-    // while the operation waits in the persistent queue.
+
     await _store.applyLocalState(
       scoreId: id,
       state: ScoreState.archived,
@@ -368,9 +344,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
     await _feedback.scoreWithdrawn();
   }
 
-  // ---------------------------------------------------------------------------
-  // ScoreboardCache - delegates to the store
-  // ---------------------------------------------------------------------------
+
 
   @override
   Future<CacheState> cacheState() => _store.cacheState();
@@ -439,8 +413,7 @@ class OfflineRepository implements Repository, ScoreboardCache {
   }
 }
 
-/// The minimal server surface used by [OfflineRepository] and the
-/// [SyncEngine]; implemented by wrapping the API client.
+
 abstract interface class ScoreboardSource {
   Future<List<Game>> fetchGames();
 
@@ -450,29 +423,27 @@ abstract interface class ScoreboardSource {
 
   Future<List<Score>> fetchMyScores();
 
-  /// Submits a new score. [idempotencyKey] is only set when replaying a
-  /// queued submission so the server applies it exactly once.
+
   Future<Score> submitScore(int gameId, int value, {String? idempotencyKey});
 
-  /// Remote counterpart of a queued modify operation.
+
   Future<void> modifyScoreRemote(
     int scoreId,
     int value, {
     required String idempotencyKey,
   });
 
-  /// Remote counterpart of a queued withdraw operation.
+
   Future<void> withdrawScoreRemote(
     int scoreId, {
     required String idempotencyKey,
   });
 
-  /// Cheap reachability probe used by the connectivity monitor.
+
   Future<bool> probeHealth();
 }
 
-/// The online operations the mobile app performs directly (through the API
-/// client while a connection is available).
+
 abstract interface class OnlineScoreboardOperations {
   Future<List<Game>> fetchGames();
 
@@ -491,7 +462,7 @@ abstract interface class OnlineScoreboardOperations {
   Future<void> health();
 }
 
-/// [ScoreboardSource] backed by the online API client.
+
 class ApiScoreboardSource implements ScoreboardSource {
   ApiScoreboardSource({
     required OnlineScoreboardOperations operations,

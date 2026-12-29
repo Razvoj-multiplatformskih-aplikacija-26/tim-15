@@ -22,20 +22,26 @@ const String serverUrl = String.fromEnvironment(
 );
 
 void main() {
+  startApp();
+}
+
+
+Future<void> startApp({String? serverUrlOverride}) async {
   WidgetsFlutterBinding.ensureInitialized();
   late final AuthBloc auth;
 
+  final effectiveUrl = serverUrlOverride ?? serverUrl;
   final tokenStore = platform.SecureTokenStore();
   final userStore = platform.SecureUserCache();
   final client = ScoreboardApiClient(
     http.Client(),
-    baseUrl: Uri.parse(serverUrl),
+    baseUrl: Uri.parse(effectiveUrl),
     tokenStore: tokenStore,
     userStore: userStore,
     onUnauthorized: () => auth.add(const AuthSessionExpired()),
   );
 
-  // Offline state: local SQLite cache plus the persistent operation queue.
+
   final db = AppDatabase.local();
   final store = OfflineScoreboardStore(db);
   final source =
@@ -58,15 +64,12 @@ void main() {
 
   final authRepository = SessionManager(
     ServerAuthRepository(client, userStore: userStore),
-    db: db,
     store: store,
   );
 
   auth = AuthBloc(authRepository);
 
-  // Bind the signed-in user to the offline stack whenever the session
-  // changes and synchronize immediately; the sync engine only drains the
-  // queue of the bound user.
+
   auth.stream.listen((state) {
     if (state is AuthLoggedIn) {
       repository.setUser(state.user);
@@ -89,8 +92,7 @@ void main() {
   });
 }
 
-/// Synchronizes the offline cache when the application returns to the
-/// foreground - the moment a connection lost while suspended is detected.
+
 class _SyncOnResume with WidgetsBindingObserver {
   _SyncOnResume(this._engine);
 

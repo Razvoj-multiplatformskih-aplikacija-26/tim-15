@@ -79,8 +79,7 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
       );
     }
     if (!outcome.applied) {
-      // Replay of an accepted submission: return the score created by the
-      // first request instead of creating another one.
+
       final replayedId = outcome.replayedResultId;
       if (replayedId != null) {
         final score = await services.scores.score(replayedId);
@@ -150,8 +149,7 @@ void registerScoreRoutes(RelicApp app, AppServices services) {
       );
     }
     if (!outcome.applied) {
-      // Replay of an accepted request: return the current score, which the
-      // first application already updated - never modify it twice.
+
       final score = await services.scores.score(id);
       if (score == null) {
         throw const ServerApiException.notFound(

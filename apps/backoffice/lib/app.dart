@@ -18,8 +18,6 @@ class BackofficeApp extends StatelessWidget {
   final AuthBloc auth;
   final Repository repository;
 
-  /// Optional connectivity monitor; when disconnected, a banner informs the
-  /// administrator that the backoffice requires a server connection.
   final BackofficeConnectivity? connectivity;
 
   static const locale =

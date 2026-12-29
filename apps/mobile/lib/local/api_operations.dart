@@ -4,7 +4,7 @@ import 'package:scoreboard_api_client/scoreboard_api_client.dart';
 
 import 'offline_repository.dart';
 
-/// [OnlineScoreboardOperations] backed directly by the HTTP API client.
+
 class ApiClientOperations implements OnlineScoreboardOperations {
   ApiClientOperations(this._client);
 

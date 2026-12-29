@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../local/offline_scope.dart';
 
-/// Shows the connection status, the last successful synchronization time and
-/// the number of queued operations waiting to be synchronized.
+
 class SyncStatusChip extends StatelessWidget {
   const SyncStatusChip({super.key});
 
@@ -57,7 +56,7 @@ class SyncStatusChip extends StatelessWidget {
   }
 }
 
-/// Small badge shown on entries that still have a queued change.
+
 class PendingSyncBadge extends StatelessWidget {
   const PendingSyncBadge({super.key, required this.scoreId});
 

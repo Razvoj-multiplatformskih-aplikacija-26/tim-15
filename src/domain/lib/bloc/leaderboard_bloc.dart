@@ -22,7 +22,7 @@ class LeaderboardReload extends LeaderboardEvent {
   const LeaderboardReload();
 }
 
-/// Internal: a change in the locally cached leaderboard or game.
+
 class _LeaderboardCacheUpdated extends LeaderboardEvent {
   const _LeaderboardCacheUpdated(this.scores);
 
@@ -56,9 +56,7 @@ class LeaderboardError extends LeaderboardState {
   final String message;
 }
 
-/// Shows one game's leaderboard. When the repository supports
-/// [ScoreboardCache] the board is streamed from the local cache and the UI
-/// updates reactively as the cache is synchronized.
+
 class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
   LeaderboardBloc(this._repository) : super(LeaderboardInitial()) {
     on<LeaderboardLoad>(_onLoad);
@@ -114,8 +112,7 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
       await _scoresSubscription?.cancel();
       _scoresLoaded = false;
       emit(LeaderboardLoading());
-      // Cache updates are replayed as events so they can be emitted safely
-      // after the load handler completed.
+
       _gameSubscription = cache.watchGame(gameId).listen((game) {
         if (game != null) add(_LeaderboardGameUpdated(game));
       });

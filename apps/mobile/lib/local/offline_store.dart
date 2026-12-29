@@ -5,13 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import 'db.dart';
 
-/// Bridges the domain contracts ([Repository], [ScoreboardCache],
-/// [PendingOperationQueue]) onto the local Drift database.
-///
-/// Read operations ([Repository.fetch...]) never touch the network: the
-/// overview and detail screens read exclusively from this cache, backed by
-/// reactive Drift streams. The [SyncEngine] is responsible for populating
-/// the cache and for draining the pending-operation queue.
+
 class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
   OfflineScoreboardStore(this._db, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
 
@@ -22,17 +16,14 @@ class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
 
   static const _lastSyncKey = 'last_synced_at';
 
-  /// Binds the store to the signed-in user so cached per-user data stays
-  /// isolated between accounts.
+
   Future<void> setUser(String? userId) async {
     _currentUserId = userId;
   }
 
   String? get currentUserId => _currentUserId;
 
-// ---------------------------------------------------------------------------
-// ScoreboardCache
-// ---------------------------------------------------------------------------
+
 
   @override
   Future<CacheState> cacheState() async =>
@@ -70,8 +61,7 @@ class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
 
   @override
   Stream<SyncStatus> watchSyncStatus() async* {
-    // Replay the latest known status so late subscribers (e.g. screens
-    // opened after startup) immediately see the current state.
+
     final latest = _lastStatus;
     if (latest != null) {
       yield latest;
@@ -79,7 +69,7 @@ class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
     yield* _statusController.stream;
   }
 
-  /// Lets the synchronization engine publish connectivity/sync changes.
+
   void publishStatus(SyncStatus status) {
     _lastStatus = status;
     if (!_statusController.isClosed) {
@@ -87,7 +77,7 @@ class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
     }
   }
 
-  /// Loads the persisted synchronization timestamp after startup.
+
   Future<void> restoreSyncMeta() async {
     final raw = await _db.readMeta(_lastSyncKey);
     if (raw != null) {
@@ -140,12 +130,9 @@ class OfflineScoreboardStore implements ScoreboardCache, PendingOperationQueue {
     await _db.clearAll();
   }
 
-// ---------------------------------------------------------------------------
-// PendingOperationQueue
-// ---------------------------------------------------------------------------
 
-  /// Creates a new queued operation with a unique idempotency key, always
-  /// bound to the current user.
+
+
   Future<PendingOperation> queueOperation({
     required PendingOperationType type,
     required int scoreId,

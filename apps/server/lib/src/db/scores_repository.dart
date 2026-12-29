@@ -167,13 +167,7 @@ final class ScoresRepository {
         return dto;
       });
 
-  /// Changes the result of an existing submission in place.
-  ///
-  /// Rules mirror the ones enforced when the submission was created: only
-  /// the owner may modify it, only while it can still be withdrawn
-  /// (pending or approved), the value must stay within the board maximum
-  /// and, for capacity-limited boards, the new value must still rank among
-  /// the top results.
+
   Future<ScoreDto> modify(AuthenticatedUser actor, int scoreId, int value) =>
       _db.tx((session) async {
         final rows = await session.execute(
@@ -344,8 +338,7 @@ final class ScoresRepository {
             );
           }
 
-          // Keep the user's current approved score until this replacement
-          // has passed validation and is actually approved.
+
           final previous = await session.execute(
             'SELECT id FROM scores WHERE board_id = \$1 AND user_id = \$2 '
             "AND state = 'approved'",

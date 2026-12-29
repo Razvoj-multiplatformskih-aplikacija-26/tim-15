@@ -2,10 +2,7 @@ import 'dart:async';
 
 import 'package:scoreboard_api_client/scoreboard_api_client.dart';
 
-/// Monitors whether the server is reachable.
-///
-/// The web backoffice is online-only; this stream only feeds a banner that
-/// informs administrators when the connection is lost.
+
 class BackofficeConnectivity {
   BackofficeConnectivity(
     this._client, {

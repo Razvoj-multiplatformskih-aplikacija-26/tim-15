@@ -4,6 +4,7 @@ abstract final class RoutePatterns {
   static const login = '/api/auth/login';
   static const logout = '/api/auth/logout';
   static const me = '/api/auth/me';
+  static const account = '/api/auth/account';
 
   static const games = '/api/games';
   static const game = '/api/games/:gameId';
@@ -24,6 +25,7 @@ abstract final class RoutePatterns {
     login,
     logout,
     me,
+    account,
     games,
     game,
     board,

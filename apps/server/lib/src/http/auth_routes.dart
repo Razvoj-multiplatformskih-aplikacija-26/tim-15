@@ -49,4 +49,10 @@ void registerAuthRoutes(
     final actor = await requireAuth(request, services);
     return jsonResponse(actor.user.toUserDto().toJson());
   });
+
+  app.delete(RoutePatterns.account, (request) async {
+    final actor = await requireAuth(request, services);
+    await services.users.deleteAccount(actor.user.id);
+    return Response.noContent();
+  });
 }

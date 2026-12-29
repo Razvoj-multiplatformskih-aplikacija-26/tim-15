@@ -42,7 +42,10 @@ GoRouter createRouter(Repository repository, {required AuthBloc auth}) {
       if (authState is AuthRestoring || authState is AuthInitial) {
         return state.matchedLocation == '/splash' ? null : '/splash';
       }
-      if (authState is AuthLoggedIn) {
+
+      if (authState is AuthLoggedIn ||
+          authState is AuthDeleteLoading ||
+          authState is AuthDeleteError) {
         return loggingIn || state.matchedLocation == '/splash' ? '/' : null;
       }
       if (loggingIn) return null;
@@ -72,7 +75,7 @@ GoRouter createRouter(Repository repository, {required AuthBloc auth}) {
               repository is OfflineRepository
               ? FailedOperationListener(
             key: ValueKey((auth.state as AuthLoggedIn).user.id),
-            repository: repository as OfflineRepository,
+            repository: repository,
             userId: (auth.state as AuthLoggedIn).user.id,
             child: HomeShell(shell: shell),
           )

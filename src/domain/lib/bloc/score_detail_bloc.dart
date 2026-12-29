@@ -27,7 +27,7 @@ class ScoreDetailModify extends ScoreDetailEvent {
   final int value;
 }
 
-/// Internal: a change in the locally cached submission.
+
 class _ScoreCacheUpdated extends ScoreDetailEvent {
   const _ScoreCacheUpdated(this.score);
 
@@ -76,11 +76,7 @@ class ScoreDetailError extends ScoreDetailState {
   final String message;
 }
 
-/// Shows one submission and supports withdrawing or modifying it.
-///
-/// With the mobile offline repository the score is streamed from the local
-/// cache, so withdrawals and modifications made offline appear immediately
-/// even while the synchronization is still pending.
+
 class ScoreDetailBloc extends Bloc<ScoreDetailEvent, ScoreDetailState> {
   ScoreDetailBloc(this._repository) : super(const ScoreDetailInitial()) {
     on<ScoreDetailLoad>(_onLoad);
@@ -101,11 +97,9 @@ class ScoreDetailBloc extends Bloc<ScoreDetailEvent, ScoreDetailState> {
     if (cache != null) {
       await _subscription?.cancel();
       _subscription = cache.watchScore(event.scoreId).listen(
-          // Cache updates are replayed as events so they can be emitted
-          // safely after the load handler completed.
+
           (score) => score == null ? null : add(_ScoreCacheUpdated(score)));
-      // A row-scoped query emits nothing for a missing score, so also run a
-      // one-shot check to reach the not-found path.
+
       final current = await _repository.fetchScore(event.scoreId);
       if (current == null) {
         emit(const ScoreDetailNotFound());

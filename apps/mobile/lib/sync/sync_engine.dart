@@ -7,17 +7,7 @@ import '../local/db.dart';
 import '../local/offline_repository.dart';
 import '../local/offline_store.dart';
 
-/// Drives all communication with the server:
-///
-/// - Replays the persistent pending-operation queue, oldest first. Every
-///   request carries its stored idempotency key, so a replayed or duplicated
-///   request can never be applied twice on the server.
-/// - Refreshes the local catalogue cache (games, boards, leaderboards and
-///   the signed-in user's submissions) and records the last successful
-///   synchronization time.
-/// - Monitors connectivity: when the server comes back - including right
-///   after an application restart, because the queue is persisted - the
-///   backlog is synchronized automatically.
+
 class SyncEngine {
   SyncEngine({
     required AppDatabase db,
@@ -39,8 +29,7 @@ class SyncEngine {
   final OfflineScoreboardStore _store;
   final OfflineRepository _repository;
 
-  /// Used to report connectivity before the user is known and the catalog
-  /// refresh can decide it.
+
   final ConnectivityChecker _connectivity;
   final ScoreboardSource _source;
   final Duration _retryInterval;
@@ -58,8 +47,7 @@ class SyncEngine {
   bool _started = false;
   bool _disposed = false;
 
-  /// Restores persisted state and starts the background loops. Safe to call
-  /// on every application start.
+
   Future<void> start() async {
     if (_started) return;
     _started = true;
@@ -103,9 +91,7 @@ class SyncEngine {
     }
   }
 
-  /// Synchronizes once: replays pending operations for the current user and
-  /// then refreshes the catalogue cache. Calls arriving during a running
-  /// synchronization request one more pass instead of being dropped.
+
   Future<void> syncNow() async {
     if (_disposed) return;
     if (_syncing) {
@@ -127,9 +113,7 @@ class SyncEngine {
   Future<void> _runSyncOnce() async {
     final userId = _store.currentUserId;
     if (userId == null) {
-      // Nobody is signed in yet (e.g. right after startup). Still report
-      // actual connectivity so the UI does not claim "offline" while the
-      // connection state is unknown.
+
       _online = await _connectivity.isOnline();
       _publish();
       return;
@@ -147,7 +131,7 @@ class SyncEngine {
     }
   }
 
-  /// Replays queued operations for [userId] with their idempotency keys.
+
   Future<void> _drainQueue(String userId) async {
     final operations = await _db.pendingOperations(userId);
     for (final operation in operations) {
@@ -179,7 +163,7 @@ class SyncEngine {
               operation.value ?? 0,
               idempotencyKey: operation.idempotencyKey,
             );
-            // Replace the local placeholder with the server's row.
+
             await _db.deleteScoreRow(operation.scoreId);
             await _store.upsertScore(submitted);
         }
@@ -187,14 +171,14 @@ class SyncEngine {
       } on NetworkException {
         _online = false;
         _publish();
-        // Keep the remaining operations queued; they retry on the next pass.
+
         return;
       } on SessionExpiredException {
-        return; // Keep the operation for its owner after signing in again.
+        return;
       } on AuthException {
         return;
       } on ServerErrorException {
-        return; // Temporary server failure.
+        return;
       } on DomainException catch (error) {
         if (operation.type == PendingOperationType.submit &&
             operation.scoreId < 0) {

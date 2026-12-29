@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 part 'db.g.dart';
 
-/// Cached copy of the games catalogue.
+
 class CachedGames extends Table {
   IntColumn get id => integer()();
   TextColumn get name => text()();
@@ -19,7 +19,7 @@ class CachedGames extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Denormalised board + game so a board row is self-contained.
+
 class CachedBoards extends Table {
   IntColumn get id => integer()();
   IntColumn get gameId => integer().references(CachedGames, #id)();
@@ -33,7 +33,7 @@ class CachedBoards extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Every score the client knows about (leaderboards and own submissions).
+
 class CachedScores extends Table {
   IntColumn get id => integer()();
   TextColumn get userId => text()();
@@ -50,7 +50,7 @@ class CachedScores extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Key/value metadata such as the last successful synchronization time.
+
 @TableIndex(
   name: 'idx_meta_key',
   columns: {#key},
@@ -64,10 +64,7 @@ class CachedMeta extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-/// Persistent queue of score operations that still have to reach the
-/// server. Rows survive logout and application restarts; each row carries
-/// the user it belongs to and the key that makes its synchronization
-/// idempotent.
+
 @TableIndex(
   name: 'idx_operations_idempotency_key',
   columns: {#idempotencyKey},
@@ -83,8 +80,7 @@ class CachedOperations extends Table {
   TextColumn get syncState => text().withDefault(const Constant('pending'))();
   TextColumn get lastError => text().nullable()();
 
-  /// Game of a queued submission; the score row itself does not exist
-  /// server-side until the operation is synchronized.
+
   IntColumn get gameId => integer().nullable()();
 }
 
@@ -99,24 +95,18 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 3;
 
-  /// Version 1 created the cache tables without primary keys, which let
-  /// every synchronization insert duplicate rows; version 3 adds the game
-  /// of queued submissions to the operation queue. Cache content is derived
-  /// from the server and is rebuilt on the next sync, while the queued
-  /// operations are carried over to the rebuilt schema.
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onUpgrade: (migrator, from, to) async {
           if (from >= 3) return;
-          // Read the queue before any schema change; older schema versions
-          // do not have the game_id column yet.
+
           final queueRows = await (customSelect(
             'SELECT idempotency_key, user_id, type, score_id, value, '
             'created_at_ms, sync_state, last_error FROM cached_operations',
           )).get();
           if (from < 2) {
-            // Version 1 shipped its index outside the drift schema
-            // metadata, so drop it explicitly before recreating the table.
+
             await customStatement('DROP INDEX IF EXISTS idx_meta_key');
             for (final entity in <DatabaseSchemaEntity>[
               cachedScores,
@@ -162,9 +152,7 @@ class AppDatabase extends _$AppDatabase {
         return NativeDatabase.createInBackground(file);
       });
 
-// ---------------------------------------------------------------------------
-// Mapping helpers
-// ---------------------------------------------------------------------------
+
 
   CachedGame toGameRow(Game game) => CachedGame(
         id: game.id,
@@ -246,9 +234,7 @@ class AppDatabase extends _$AppDatabase {
         innerJoin(cachedBoards, cachedBoards.id.equalsExp(cachedScores.boardId)),
       ]);
 
-// ---------------------------------------------------------------------------
-// Catalogue cache writes
-// ---------------------------------------------------------------------------
+
 
   Future<void> replaceCatalogue({
     required List<Game> games,
@@ -256,11 +242,7 @@ class AppDatabase extends _$AppDatabase {
     required List<Score> scores,
   }) =>
       transaction(() async {
-        // The server catalogue is authoritative: scores that no longer
-        // exist on the server (including stale rows from previous
-        // accounts) must not survive a refresh. Negative ids are local
-        // placeholders for submissions still waiting in the queue and are
-        // kept until they are synchronized.
+
         await (delete(cachedScores)
               ..where((row) => row.id.isBiggerOrEqualValue(0)))
             .go();
@@ -299,7 +281,7 @@ class AppDatabase extends _$AppDatabase {
         .write(companion);
   }
 
-  /// Removes a locally queued submission placeholder.
+
   Future<void> deleteScoreRow(int scoreId) =>
       (delete(cachedScores)..where((row) => row.id.equals(scoreId))).go();
 
@@ -336,9 +318,7 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
 
-// ---------------------------------------------------------------------------
-// Reactive cache reads
-// ---------------------------------------------------------------------------
+
 
   Stream<List<Game>> watchGames() =>
       (select(cachedGames)..orderBy([(row) => OrderingTerm.asc(row.name)]))
@@ -429,9 +409,7 @@ class AppDatabase extends _$AppDatabase {
     return rows.map(scoreFromJoined).toList(growable: false);
   }
 
-// ---------------------------------------------------------------------------
-// Persistent pending-operation queue
-// ---------------------------------------------------------------------------
+
 
   CachedOperation toOperationRow(PendingOperation operation) =>
       CachedOperation(
@@ -472,9 +450,7 @@ class AppDatabase extends _$AppDatabase {
               ), target: [cachedOperations.idempotencyKey]));
 
   Future<List<PendingOperation>> pendingOperations([String? userId]) async {
-    // Only genuinely pending operations are replayed; permanently failed
-    // ones (rejected by the server rules) stay out of the queue and are
-    // surfaced separately via failedCount.
+
     final query = select(cachedOperations)
       ..where((row) => row.syncState.equals('pending'));
     if (userId != null) {

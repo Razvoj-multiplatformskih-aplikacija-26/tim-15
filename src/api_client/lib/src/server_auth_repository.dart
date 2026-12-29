@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:domain/domain.dart';
@@ -7,8 +7,6 @@ import 'package:scoreboard_api/scoreboard_api.dart';
 import 'api_client.dart';
 import 'mappers.dart';
 
-/// Durable fallback for the authenticated identity so the app can still
-/// start offline with the previously signed-in user.
 abstract interface class CachedUserStore {
   Future<String?> readUserJson();
 
@@ -18,6 +16,7 @@ abstract interface class CachedUserStore {
 }
 
 final class ServerAuthRepository implements AuthRepository {
+
   ServerAuthRepository(this._client, {CachedUserStore? userStore})
       : _userStore = userStore;
 
@@ -58,9 +57,18 @@ final class ServerAuthRepository implements AuthRepository {
       await _userStore?.clear();
       return null;
     } on NetworkException {
-      // Offline startup: fall back to the previously signed-in user.
+
       return _readCachedUser();
     }
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+
+    await _client.deleteAccount();
+    currentUser = null;
+    await _client.clearSession();
+    await _userStore?.clear();
   }
 
   Future<void> _persistSession(User user, [String? token]) async {
@@ -92,5 +100,3 @@ final class ServerAuthRepository implements AuthRepository {
         'active': user.active,
       };
 }
-
-

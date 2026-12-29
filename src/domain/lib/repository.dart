@@ -19,9 +19,6 @@ abstract class Repository {
 
   Future<Score> submitScore(int gameId, int value);
 
-  /// Changes the result of an existing submission in place, without
-  /// creating a duplicate entry. Only the owner may modify a submission
-  /// that is pending or approved.
   Future<Score> modifyScore(int scoreId, int value);
 
   Future<void> withdrawScore(int id);
@@ -39,4 +36,6 @@ abstract class AuthRepository {
   Future<void> logout();
 
   Future<User?> getSession();
+
+  Future<void> deleteAccount();
 }

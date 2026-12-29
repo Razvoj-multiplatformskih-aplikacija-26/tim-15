@@ -1,8 +1,6 @@
-// GENERATED CODE - DO NOT MODIFY BY HAND
 
 part of 'db.dart';
 
-// ignore_for_file: type=lint
 class $CachedGamesTable extends CachedGames
     with TableInfo<$CachedGamesTable, CachedGame> {
   @override
@@ -1817,8 +1815,6 @@ class CachedOperation extends DataClass implements Insertable<CachedOperation> {
   final String syncState;
   final String? lastError;
 
-  /// Game of a queued submission; the score row itself does not exist
-  /// server-side until the operation is synchronized.
   final int? gameId;
   const CachedOperation({
     required this.idempotencyKey,

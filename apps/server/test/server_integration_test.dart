@@ -63,9 +63,7 @@ void main() {
   Map<String, dynamic> errorOf(Map<String, dynamic> response) =>
       response['body'] as Map<String, dynamic>;
 
-  /// Submits a fresh pending score for [token] on the given board, first
-  /// withdrawing any pending submission so the one-pending-per-board rule
-  /// never interferes.
+
   Future<int> pendingSubmissionOf(String token, int gameId, int value) async {
     final mine = await request('GET', '/api/scores/me', token: token);
     for (final entry in mine['body'] as List<dynamic>) {
@@ -186,6 +184,17 @@ void main() {
     expect(response['body'], {'status': 'ok'});
   });
 
+  test('catalogue and leaderboards are public', () async {
+    final games = await request('GET', '/api/games');
+    expect(games['status'], 200);
+    final game = (games['body'] as List<dynamic>).first;
+    final id = (game as Map<String, dynamic>)['id'] as int;
+    expect((await request('GET', '/api/games/$id'))['status'], 200);
+    expect((await request('GET', '/api/games/$id/board'))['status'], 200);
+    expect(
+        (await request('GET', '/api/games/$id/leaderboard'))['status'], 200);
+  });
+
   test('preflight requests are answered with CORS headers', () async {
     final response = await request('OPTIONS', '/api/auth/login');
     expect(response['status'], 204);
@@ -199,7 +208,7 @@ void main() {
   });
 
   test('requests without a session are rejected', () async {
-    final response = await request('GET', '/api/games');
+    final response = await request('GET', '/api/scores/me');
     expect(response['status'], 401);
     expect(errorOf(response)['code'], 'unauthenticated');
   });
@@ -473,8 +482,7 @@ void main() {
     expect(scoreBody['value'], 8500);
     expect(scoreBody['state'], 'pending');
 
-    // The modification replaces the value in place; there is still exactly
-    // one submission for this board and user.
+
     final mine = await request('GET', '/api/scores/me', token: masaToken);
     final tetrisSubmissions = (mine['body'] as List<dynamic>)
         .where((score) => (score as Map<String, dynamic>)['value'] == 8500)
@@ -557,8 +565,7 @@ void main() {
         );
         expect(first['status'], 204);
 
-        // The replay returns the original outcome instead of conflicting with
-        // the archived state.
+
         final replay = await request(
           'POST',
           '/api/scores/$scoreId/withdraw',
@@ -568,8 +575,7 @@ void main() {
         );
         expect(replay['status'], 204);
 
-        // A later, non-idempotent withdrawal of the same score still fails,
-        // proving the effect was applied only once.
+
         final plain = await request(
           'POST',
           '/api/scores/$scoreId/withdraw',
@@ -644,7 +650,7 @@ void main() {
       final scoreId = await pendingSubmissionOf(masaToken, tetrisId, 4700);
       const key = 'test-release-key';
 
-      // Withdrawal is rejected because masa does not own this score...
+
       final other = await login('tara');
       final rejected = await request(
         'POST',
@@ -655,8 +661,7 @@ void main() {
       );
       expect(rejected['status'], 403);
 
-      // ...so the key was not consumed and masa can apply it to her own
-      // submission with a different body without hitting a replay.
+
       final own = await request(
         'POST',
         '/api/scores/$scoreId/withdraw',
@@ -685,8 +690,7 @@ void main() {
       expect(first['status'], 201, reason: '${first['body']}');
       final firstId = (first['body'] as Map<String, dynamic>)['id'];
 
-      // Same key and body: the original submission is returned and no
-      // second score is created.
+
       final replay = await request(
         'POST',
         '/api/games/$cs2Id/scores',
@@ -705,7 +709,7 @@ void main() {
       }).toList();
       expect(cs2Pending, hasLength(1));
 
-      // The key is bound to one user: another user cannot reuse it.
+
       final stolen = await request(
         'POST',
         '/api/games/$cs2Id/scores',
@@ -722,7 +726,7 @@ void main() {
     final headers = {'idempotency-key': key};
     final filipToken = await login('filip');
 
-    // Withdraw the pending CS2 submission so a fresh one can be made.
+
     final mine = await request('GET', '/api/scores/me', token: filipToken);
     for (final entry in mine['body'] as List<dynamic>) {
       final entryMap = entry as Map<String, dynamic>;
@@ -800,6 +804,105 @@ void main() {
     final response = await request('GET', '/api/nope', token: guestToken);
     expect(response['status'], 404);
     expect(errorOf(response)['code'], 'not_found');
+  });
+
+  group('authorization', () {
+    test('guests cannot decide submissions', () async {
+      final token = await login('masa');
+      final id = await pendingSubmissionOf(token, tetrisId, 4400);
+      final forbidden = await request(
+        'POST',
+        '/api/scores/$id/approve',
+        token: token,
+      );
+      expect(forbidden['status'], 403);
+      expect(errorOf(forbidden)['code'], 'forbidden');
+    });
+
+    test('unauthenticated callers cannot delete an account', () async {
+      final response =
+          await request('DELETE', '/api/auth/account');
+      expect(response['status'], 401);
+    });
+
+    test('admin credentials still work and keep their role', () async {
+      final response = await request(
+        'GET',
+        '/api/auth/me',
+        token: adminToken,
+      );
+      expect(response['status'], 200);
+      expect((response['body'] as Map<String, dynamic>)['role'], 'admin');
+    });
+  });
+
+  group('account deletion', () {
+    late String doomedToken;
+    late int approvedScoreId;
+
+    test('a signed-in user can delete their own account', () async {
+      doomedToken = await login('tara');
+      final mine =
+          (await request('GET', '/api/scores/me', token: doomedToken))['body']
+              as List<dynamic>;
+      approvedScoreId =
+          (mine.first as Map<String, dynamic>)['id'] as int;
+
+      final deleted = await request(
+        'DELETE',
+        '/api/auth/account',
+        token: doomedToken,
+      );
+      expect(deleted['status'], 204, reason: '${deleted['body']}');
+    });
+
+    test('tokens issued before the deletion are rejected', () async {
+      final me =
+          await request('GET', '/api/auth/me', token: doomedToken);
+      expect(me['status'], 401);
+      final scores =
+          await request('GET', '/api/scores/me', token: doomedToken);
+      expect(scores['status'], 401);
+    });
+
+    test('the deleted credentials can no longer sign in', () async {
+      final response = await request(
+        'POST',
+        '/api/auth/login',
+        body: {'username': 'tara', 'password': 'tara123'},
+      );
+      expect(response['status'], 401);
+      expect(errorOf(response)['code'], 'invalid_credentials');
+    });
+
+    test('personal data is gone while results stay anonymized', () async {
+      final usernameLookup = await request(
+        'POST',
+        '/api/auth/login',
+        body: {'username': 'tara', 'password': 'tara123'},
+      );
+      expect(usernameLookup['status'], 401);
+
+
+      final score = await request(
+        'GET',
+        '/api/scores/$approvedScoreId',
+        token: adminToken,
+      );
+      expect(score['status'], 404);
+
+
+      final leaderboard = await request(
+        'GET',
+        '/api/games/$tetrisId/leaderboard',
+      );
+      expect(leaderboard['status'], 200);
+      final names = (leaderboard['body'] as List<dynamic>)
+          .map((entry) => (entry as Map<String, dynamic>)['name'])
+          .toList();
+      expect(names, isNot(contains('tara')));
+      expect(names, isNot(contains('deleted-user')));
+    });
   });
 }
 
