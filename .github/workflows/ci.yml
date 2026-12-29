@@ -42,7 +42,9 @@ jobs:
         run: dart test -p chrome -c dart2wasm src/shared src/domain
 
       - name: Compile the public website server
-        run: dart compile exe apps/public_web/lib/main.dart -o build/public_web
+        run: |
+          mkdir -p build
+          dart compile exe apps/public_web/lib/main.dart -o build/public_web
 
   flutter:
     name: Flutter apps
