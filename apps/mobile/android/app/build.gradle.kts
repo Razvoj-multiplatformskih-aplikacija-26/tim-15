@@ -1,17 +1,19 @@
+import java.util.Properties
+import com.android.build.api.dsl.ApplicationExtension
+
 plugins {
     id("com.android.application")
 
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-
-val keystoreProperties = java.util.Properties()
+val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
-android {
+extensions.configure<ApplicationExtension> {
     namespace = "com.tim15.scoreboard_system"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
