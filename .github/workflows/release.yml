@@ -1,0 +1,202 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.3
+
+jobs:
+  version:
+    name: Determine version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+      is_tag: ${{ steps.version.outputs.is_tag }}
+    steps:
+      - id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "is_tag=true" >> "$GITHUB_OUTPUT"
+          else
+            version=$(git ls-remote --tags --sort=-v:refname origin 'v*' \
+              | head -1 | sed 's|.*refs/tags/v||' | cut -d'^' -f1)
+            echo "version=${version:-0.0.0}" >> "$GITHUB_OUTPUT"
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "build_number=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android AAB
+    runs-on: ubuntu-latest
+    needs: version
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Restore release keystore from GitHub Secrets
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: apps/mobile/android
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.jks
+          cat > key.properties <<EOF
+          storeFile=release.jks
+          storePassword=${{ secrets.ANDROID_STORE_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          EOF
+
+      - name: Build release AAB
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter build appbundle --release \
+            --build-name=${{ needs.version.outputs.version }} \
+            --build-number=${{ needs.version.outputs.build_number }} \
+            --dart-define=SERVER_URL=${{ vars.SERVER_URL || 'http://localhost:8080' }}
+
+      - name: Collect artifact
+        run: |
+          mkdir -p dist
+          cp apps/mobile/build/app/outputs/bundle/release/app-release.aab \
+            dist/scoreboard-${{ needs.version.outputs.version }}+${{ needs.version.outputs.build_number }}.aab
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-aab
+          path: dist/*.aab
+
+  web-backoffice:
+    name: Web backoffice
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Build web release
+        working-directory: apps/backoffice
+        run: |
+          flutter pub get
+          flutter build web --release \
+            --dart-define=SERVER_URL=${{ vars.SERVER_URL || 'http://localhost:8080' }}
+
+      - name: Collect artifact
+        run: |
+          mkdir -p dist
+          cp -r apps/backoffice/build/web dist/web-backoffice
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-backoffice
+          path: dist/web-backoffice
+
+  windows-backoffice:
+    name: Windows backoffice (MSIX)
+    runs-on: windows-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Build Windows release and package MSIX
+        shell: pwsh
+        env:
+          SERVER_URL: ${{ vars.SERVER_URL || 'http://localhost:8080' }}
+        run: ./apps/backoffice/tool/package_msix.ps1 -BuildNumber ${{ needs.version.outputs.build_number }} -ServerUrl $env:SERVER_URL
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-backoffice-msix
+          path: dist/*.msix
+
+  public-website:
+    name: Public website
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Test and compile
+        run: |
+          dart pub get
+          dart test apps/public_web
+          mkdir -p dist/public-website
+          dart compile exe apps/public_web/lib/main.dart -o dist/public-website/public_web
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: public-website
+          path: dist/public-website
+
+  docker-server:
+    name: Docker server image
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        run: docker build -t scoreboard-server:${{ needs.version.outputs.version }} .
+
+      - name: Save image artifact
+        run: |
+          mkdir -p dist
+          docker save scoreboard-server:${{ needs.version.outputs.version }} \
+            | gzip > dist/scoreboard-server-${{ needs.version.outputs.version }}.docker.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docker-server-image
+          path: dist/*.tar.gz
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [version, android, web-backoffice, windows-backoffice, public-website, docker-server]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/*.aab
+            release-artifacts/*.msix
+            release-artifacts/*.tar.gz
+            release-artifacts/public_web

@@ -14,3 +14,9 @@ Thumbs.db
 # Misc
 *.log
 *.tmp
+
+# Android release signing (never commit signing material)
+key.properties
+*.jks
+*.keystore
+build_tmp/

@@ -23,8 +23,7 @@ final class ScoreboardApiClient {
   final Uri _baseUrl;
   final TokenStore _tokenStore;
 
-  /// Optional durable fallback used by auth repositories to persist the
-  /// signed-in identity for offline startup.
+
   final CachedUserStore? userStore;
   final Duration timeout;
   final void Function()? _onUnauthorized;
@@ -60,8 +59,7 @@ final class ScoreboardApiClient {
   Future<void> logout() =>
       _send<void>('POST', Endpoints.logout());
 
-  /// The token currently in use, for persisting the authenticated identity
-  /// for offline startup.
+
   Future<String?> activeToken() => _tokenStore.readToken();
 
   Future<UserDto> me() => _send<UserDto>(
@@ -70,6 +68,16 @@ final class ScoreboardApiClient {
         parse: (decoded) =>
             UserDto.fromJson(decoded as Map<String, dynamic>),
       );
+
+
+  Future<void> deleteAccount() =>
+      _send<void>('DELETE', Endpoints.account());
+
+
+  Future<void> clearSession() async {
+    _token = null;
+    await _tokenStore.clear();
+  }
 
   Future<List<GameDto>> games() => _send<List<GameDto>>(
         'GET',
@@ -125,9 +133,7 @@ final class ScoreboardApiClient {
             .toList(),
       );
 
-  /// Submits a new score. When [idempotencyKey] is provided it is sent as
-  /// the `Idempotency-Key` header, so offline retries never create the
-  /// submission twice on the server.
+
   Future<ScoreDto> submitScore(
     int gameId,
     SubmitScoreRequest request, {
@@ -142,10 +148,7 @@ final class ScoreboardApiClient {
             ScoreDto.fromJson(decoded as Map<String, dynamic>),
       );
 
-  /// Withdraws (archives) a submission. When [idempotencyKey] is provided it
-  /// is sent as the `Idempotency-Key` header so the server can replay the
-  /// safe response of an earlier request with the same key and body instead
-  /// of applying the effect twice.
+
   Future<void> withdrawScore(int id, {String? idempotencyKey}) =>
       _send<void>(
         'POST',
@@ -154,8 +157,7 @@ final class ScoreboardApiClient {
         idempotencyKey: idempotencyKey,
       );
 
-  /// Changes the result of an existing submission in place. Also carries an
-  /// [idempotencyKey] so offline retries never apply the change twice.
+
   Future<ScoreDto> modifyScore(
     int id,
     int value, {

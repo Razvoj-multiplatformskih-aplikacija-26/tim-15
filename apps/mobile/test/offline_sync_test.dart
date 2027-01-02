@@ -15,8 +15,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
 import 'fakes.dart';
 
-/// Offline behaviour of the mobile data layer: the local SQLite cache, the
-/// optimistic queue of score operations and the synchronization engine.
+
 void main() {
   late AppDatabase db;
   late OfflineScoreboardStore store;
@@ -36,8 +35,7 @@ void main() {
   StreamSubscription<SyncStatus>? _statusSubscription;
 
   Future<void> awaitQuiescence() async {
-    // Wait until no catalog refresh is running so assertions see a stable
-    // state instead of racing the background sync loop.
+
     for (var i = 0; i < 100; i++) {
       final status = _status;
       if (status != null && !status.syncing) return;
@@ -73,9 +71,9 @@ void main() {
   });
 
   tearDown(() async {
-    connectivity.online = false; // stop background syncs from starting
+    connectivity.online = false;
     await engine.dispose();
-    await pump(); // let any in-flight sync settle before closing the db
+    await pump();
     await _statusSubscription?.cancel();
     await db.close();
   });
@@ -118,18 +116,18 @@ void main() {
 
       await repository.withdrawScore(11);
 
-      // Optimistic local state: archived right away.
+
       final archived = await repository.fetchScore(11);
       expect(archived!.state, ScoreState.archived);
 
-      // Still waiting in the persistent queue with a unique key.
+
       final pending = await store.pending();
       expect(pending, hasLength(1));
       expect(pending.single.idempotencyKey, isNotEmpty);
       expect(pending.single.userId, _guest.id);
       expect(pending.single.type, PendingOperationType.withdraw);
 
-      // Connectivity returns: the queue drains automatically.
+
       connectivity.online = true;
       source.failWithNetwork = false;
       await engine.syncNow();
@@ -146,8 +144,7 @@ void main() {
       await repository.withdrawScore(11);
       final key = (await store.pending()).single.idempotencyKey;
 
-      // Simulate a restart: a new engine over the same database replays the
-      // queued operation once the server is reachable again.
+
       await engine.dispose();
       connectivity.online = true;
       source.failWithNetwork = false;
@@ -198,7 +195,7 @@ void main() {
       final modified = await repository.modifyScore(11, 42);
       expect(modified.score, 42);
 
-      // No duplicate entry was created.
+
       final mine = await repository.fetchMyScores();
       expect(mine.where((entry) => entry.id == 11), hasLength(1));
 
@@ -217,8 +214,7 @@ void main() {
 
     test('rejects values outside the board range only on the server',
         () async {
-      // The client queue stores the operation; the server remains the
-      // authority for the rules and reports violations back.
+
       source.failWithError = ConflictException('over capacity');
       await repository.modifyScore(11, 999);
       await engine.syncNow();
@@ -241,20 +237,20 @@ void main() {
 
       final submitted = await repository.submitScore(1, 55);
 
-      // Visible right away from the local cache under a placeholder id.
+
       expect(submitted.score, 55);
       expect(submitted.id, lessThan(0));
       expect(
           (await repository.fetchMyScores())
               .where((score) => score.id == submitted.id),
           hasLength(1));
-      // It does not appear on the approved leaderboard.
+
       expect(
           (await repository.fetchLeaderboard(1))
               .where((score) => score.id == submitted.id),
           isEmpty);
 
-      // The queue holds it with a unique idempotency key and the game.
+
       final pending = await store.pending();
       expect(pending, hasLength(1));
       expect(pending.single.type, PendingOperationType.submit);
@@ -279,7 +275,7 @@ void main() {
 
       expect(operations.source.submitCalls, [(1, 60, key)]);
       expect(await store.pending(), isEmpty);
-      // The placeholder is gone and the server's row is cached.
+
       expect(
           await repository.fetchScore(submitted.id), isNull);
       expect(
@@ -294,8 +290,7 @@ void main() {
       final submitted = await repository.submitScore(1, 65);
       final key = (await store.pending()).single.idempotencyKey;
 
-      // Simulate a restart: a new engine over the same database must keep
-      // the queued submission and its placeholder until it can be sent.
+
       await engine.dispose();
       final restartedEngine = SyncEngine(
         db: db,
@@ -315,7 +310,7 @@ void main() {
       expect(
           await repository.fetchScore(submitted.id), isNotNull);
 
-      // Once the server is reachable again, the restarted engine sends it.
+
       connectivity.online = true;
       source.failWithNetwork = false;
       await restartedEngine.syncNow();
@@ -354,7 +349,7 @@ void main() {
 
       expect(await store.failedCount(), 1);
 
-      // A permanently rejected submission is not retried anymore.
+
       final attempts = operations.source.submitCalls.length;
       await engine.syncNow();
       await pump();
@@ -375,7 +370,7 @@ void main() {
   group('cache integrity', () {
     test('repeated synchronizations never duplicate cached scores',
         () async {
-      // The initial sync in setUp already ran once; force a third.
+
       await engine.syncNow();
       await pump();
       await awaitQuiescence();
@@ -414,8 +409,7 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('scoreboard_legacy_');
       final file = File(p.join(dir.path, 'scoreboard_offline.sqlite'));
 
-      // Recreate the version 1 schema exactly as shipped: no primary keys
-      // on the cache tables and pre-existing duplicate rows.
+
       final raw = sqlite3.sqlite3.open(file.path);
       raw.execute(
           'CREATE TABLE cached_games (id INTEGER NOT NULL, name TEXT NOT NULL, '
@@ -439,9 +433,9 @@ void main() {
       raw.execute('CREATE UNIQUE INDEX idx_meta_key ON cached_meta ("key")');
       raw.execute('CREATE UNIQUE INDEX idx_operations_idempotency_key '
           'ON cached_operations (idempotency_key)');
-      // Drift tracks the schema version with this pragma on the VM engine.
+
       raw.execute('PRAGMA user_version = 1');
-      // Duplicated legacy rows and a queued operation that must survive.
+
       raw.execute("INSERT INTO cached_scores (id, user_id, username, board_id, "
           "score_name, value, state, created_at_ms, last_modified_ms) "
           "VALUES (11, '1', 'gost', 10, 'Submission', 1, 'pending', 0, 0)");
@@ -453,7 +447,7 @@ void main() {
           "VALUES ('legacy-key', '1', 'withdraw', 11, 0, 'pending')");
       raw.dispose();
 
-      // Opening with the current schema rebuilds the cache tables.
+
       final migrated = AppDatabase(NativeDatabase(file));
       expect(await migrated.schemaVersion, 3);
 
@@ -464,7 +458,7 @@ void main() {
       final queue = await migrated.pendingOperations();
       expect(queue, hasLength(1));
       expect(queue.single.idempotencyKey, 'legacy-key');
-      // The rebuilt schema enforces uniqueness through a real primary key.
+
       await migrated.enqueueOperation(PendingOperation(
         idempotencyKey: 'legacy-key',
         userId: '1',
@@ -488,16 +482,15 @@ void main() {
 
       final sessionManager = SessionManager(
         _StubAuthRepository(),
-        db: db,
         store: store,
       );
       await sessionManager.login('gost', 'gost123');
       await sessionManager.logout();
 
-      // Cached submissions and catalogue metadata are gone ...
+
       expect(await repository.fetchMyScores(), isEmpty);
       expect(repository.lastSyncedAt, isNull);
-      // ... while the queued operation survives, still owned by its user.
+
       final pending = await store.pending();
       expect(pending, hasLength(1));
       expect(pending.single.userId, _guest.id);
@@ -508,10 +501,10 @@ void main() {
       connectivity.online = false;
       source.failWithNetwork = true;
       await repository.withdrawScore(11);
-      await pump(); // let any triggered sync attempt fail first
+      await pump();
       final queuedKey = (await store.pending()).single.idempotencyKey;
 
-      // Another user signs in on the same device.
+
       final another = const User(id: '2', username: 'megi', role: Role.guest);
       repository.setUser(another);
       await store.setUser(another.id);
@@ -522,7 +515,7 @@ void main() {
 
       expect(operations.source.withdrawCalls, isEmpty);
       expect(await store.pending(another.id), isEmpty);
-      // The other user's operation is still queued for its owner.
+
       final remaining = await store.pending();
       expect(remaining, hasLength(1));
       expect(remaining.single.idempotencyKey, queuedKey);
@@ -541,5 +534,8 @@ class _StubAuthRepository implements AuthRepository {
 
   @override
   Future<User?> getSession() async => null;
+
+  @override
+  Future<void> deleteAccount() async {}
 }
 

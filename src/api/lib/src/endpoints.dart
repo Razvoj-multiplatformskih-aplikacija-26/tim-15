@@ -4,6 +4,7 @@ abstract final class Endpoints {
   static String login() => '/api/auth/login';
   static String logout() => '/api/auth/logout';
   static String me() => '/api/auth/me';
+  static String account() => '/api/auth/account';
 
   static String games() => '/api/games';
   static String game(int id) => '/api/games/$id';

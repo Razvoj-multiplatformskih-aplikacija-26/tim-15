@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/delete_account_dialog.dart';
 import '../widgets/sync_status_chip.dart';
 import '../local/offline_scope.dart';
 
@@ -20,34 +21,74 @@ class HomeShell extends StatelessWidget {
           Builder(
             builder: (context) {
               final state = context.watch<AuthBloc>().state;
-              if (state is! AuthLoggedIn) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Row(
-                  children: [
-                    Text(
-                      state.user.username,
+
+              if (state is! AuthLoggedIn &&
+                  state is! AuthDeleteLoading &&
+                  state is! AuthDeleteError) {
+                return const SizedBox.shrink();
+              }
+              final username =
+                  state is AuthLoggedIn ? state.user.username : '';
+              return Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      username,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
-                    IconButton(
-                      tooltip: 'Sign out',
-                      icon: const Icon(Icons.logout),
-                      onPressed: () =>
-                          context.read<AuthBloc>().add(const AuthLogout()),
-                    ),
-                  ],
-                ),
+                  ),
+                  PopupMenuButton<String>(
+                    key: const Key('account-menu'),
+                    tooltip: 'Account',
+                    icon: const Icon(Icons.account_circle_outlined),
+                    onSelected: (value) {
+                      if (value == 'sign-out') {
+                        context.read<AuthBloc>().add(const AuthLogout());
+                      } else if (value == 'delete-account') {
+                        showDeleteAccountDialog(context);
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: 'sign-out',
+                        child: ListTile(
+                          leading: Icon(Icons.logout),
+                          title: Text('Sign out'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete-account',
+                        child: ListTile(
+                          leading: Icon(Icons.delete_outline),
+                          title: Text('Delete account'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               );
             },
           ),
         ],
       ),
-      body: Column(
-        children: [
-          const SyncStatusChip(),
-          const _RefreshNotice(),
-          Expanded(child: shell),
-        ],
+      body: BlocListener<AuthBloc, AuthState>(
+        listener: (context, state) {
+          if (state is AuthDeleteError) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(content: Text(state.message)));
+          }
+        },
+        child: Column(
+          children: [
+            const SyncStatusChip(),
+            const _RefreshNotice(),
+            Expanded(child: shell),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,

@@ -27,6 +27,11 @@ class AuthSessionExpired extends AuthEvent {
   const AuthSessionExpired();
 }
 
+
+class AuthDeleteAccount extends AuthEvent {
+  const AuthDeleteAccount();
+}
+
 sealed class AuthState {
   const AuthState();
 }
@@ -61,12 +66,23 @@ class AuthLoginError extends AuthState {
   final String message;
 }
 
+class AuthDeleteLoading extends AuthState {
+  const AuthDeleteLoading();
+}
+
+class AuthDeleteError extends AuthState {
+  const AuthDeleteError(this.message);
+
+  final String message;
+}
+
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this._repository) : super(const AuthInitial()) {
     on<AuthRestore>(_onRestore);
     on<AuthLogin>(_onLogin);
     on<AuthLogout>(_onLogout);
     on<AuthSessionExpired>(_onSessionExpired);
+    on<AuthDeleteAccount>(_onDeleteAccount);
   }
 
   final AuthRepository _repository;
@@ -74,8 +90,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _onRestore(AuthRestore event, Emitter<AuthState> emit) async {
     emit(const AuthRestoring());
     try {
-      // Secure storage or the server may fail to answer during startup. Do not
-      // leave the app on the splash screen indefinitely in that case.
+
       final user = await _repository
           .getSession()
           .timeout(const Duration(seconds: 10));
@@ -106,6 +121,25 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(const AuthLoggedOut(
       message: 'Your session has expired. Please sign in again.',
     ));
+  }
+
+  Future<void> _onDeleteAccount(
+    AuthDeleteAccount event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(const AuthDeleteLoading());
+    try {
+      await _repository.deleteAccount();
+      emit(const AuthLoggedOut(
+        message: 'Your account has been deleted.',
+      ));
+    } on DomainException catch (error) {
+      emit(AuthDeleteError(error.message));
+    } catch (error) {
+      emit(const AuthDeleteError(
+        'The account could not be deleted. Please try again.',
+      ));
+    }
   }
 
   AuthLoggedOut _loggedOutAfterRestore() {

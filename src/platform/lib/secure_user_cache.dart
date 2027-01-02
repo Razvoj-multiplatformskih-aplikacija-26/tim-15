@@ -1,8 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:scoreboard_api_client/scoreboard_api_client.dart';
 
-/// Securely persists the last authenticated identity (user + session token)
-/// so the mobile app can start offline with the previously signed-in user.
+
 final class SecureUserCache implements CachedUserStore {
   SecureUserCache({FlutterSecureStorage? storage})
       : _storage = storage ??

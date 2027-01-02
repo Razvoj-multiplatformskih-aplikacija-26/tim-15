@@ -1,9 +1,10 @@
-FROM jfxs/flutter:3.47.9-001 AS build
+FROM jfxs/flutter:3.50.3-001 AS build
 
 WORKDIR /app
 
 COPY pubspec.yaml pubspec.lock ./
 COPY src src
+COPY plugins plugins
 COPY apps apps
 
 RUN flutter pub get

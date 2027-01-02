@@ -1,5 +1,4 @@
 import 'package:domain/domain.dart';
-import 'package:scoreboard_system/local/connectivity.dart';
 import 'package:scoreboard_system/local/offline_repository.dart';
 
 Game game(int id, {String name = 'Tetris'}) => Game(
@@ -39,15 +38,12 @@ Score score(
   return result;
 }
 
-const _guest = User(id: '1', username: 'gost', role: Role.guest);
-
 class RecordingSource implements ScoreboardSource {
   final withdrawCalls = <(int, String)>[];
   final modifyCalls = <(int, int, String)>[];
   final submitCalls = <(int, int, String?)>[];
 
-  /// Submissions the fake "server" accepted; returned by fetchMyScores so
-  /// catalogue refreshes keep them, mirroring the real server.
+
   final serverSubmissions = <Score>[];
 
   bool includeInitialSubmission = true;

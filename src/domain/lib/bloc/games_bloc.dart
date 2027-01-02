@@ -15,7 +15,7 @@ class GamesLoad extends GamesEvent {
   const GamesLoad();
 }
 
-/// Internal: a change in the local catalogue cache.
+
 class _GamesCacheUpdated extends GamesEvent {
   const _GamesCacheUpdated(this.games);
 
@@ -42,8 +42,7 @@ class GamesError extends GamesState {
   final String message;
 }
 
-/// Emits the list of games, reactively re-emitting whenever the catalogue
-/// changes when the repository supports [ScoreboardCache].
+
 class GamesBloc extends Bloc<GamesEvent, GamesState> {
   GamesBloc(this._repository) : super(GamesInitial()) {
     on<GamesLoad>(_onLoad);
@@ -61,8 +60,7 @@ class GamesBloc extends Bloc<GamesEvent, GamesState> {
     if (cache != null) {
       await _subscription?.cancel();
       _subscription = cache.watchGames().listen((games) {
-        // Cache updates are replayed as events so they can be emitted
-        // safely after the load handler completed.
+
         add(_GamesCacheUpdated(games));
       });
       return;

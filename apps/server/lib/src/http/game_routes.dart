@@ -2,7 +2,6 @@ import 'package:relic/relic.dart';
 import 'package:scoreboard_api/scoreboard_api.dart';
 
 import 'package:server/src/app_services.dart';
-import 'package:server/src/http/auth.dart';
 import 'package:server/src/http/error_handling.dart';
 import 'package:server/src/http/server_api_exception.dart';
 
@@ -13,13 +12,11 @@ void registerGameRoutes(RelicApp app, AppServices services) {
       jsonResponse({'status': 'ok'}));
 
   app.get(RoutePatterns.games, (request) async {
-    await requireAuth(request, services);
     final games = await services.scores.listGames();
     return jsonResponse(games.map((g) => g.toJson()).toList());
   });
 
   app.get(RoutePatterns.game, (request) async {
-    await requireAuth(request, services);
     final gameId = request.pathParameters.get(_gameId);
     final game = await services.scores.game(gameId);
     if (game == null) {
@@ -29,7 +26,6 @@ void registerGameRoutes(RelicApp app, AppServices services) {
   });
 
   app.get(RoutePatterns.board, (request) async {
-    await requireAuth(request, services);
     final gameId = request.pathParameters.get(_gameId);
     final board = await services.scores.boardForGame(gameId);
     if (board == null) {
@@ -39,7 +35,6 @@ void registerGameRoutes(RelicApp app, AppServices services) {
   });
 
   app.get(RoutePatterns.leaderboard, (request) async {
-    await requireAuth(request, services);
     final gameId = request.pathParameters.get(_gameId);
     final board = await services.scores.boardForGame(gameId);
     if (board == null) {

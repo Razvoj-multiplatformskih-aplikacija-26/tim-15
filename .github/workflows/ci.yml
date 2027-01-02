@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*']
+  pull_request:
+
+jobs:
+  dart:
+    name: Dart packages, server and public website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Resolve dependencies
+        run: dart pub get
+
+      - name: Analyze pure Dart code
+        run: dart analyze src apps/server apps/public_web
+
+      - name: Shared package tests (Dart VM)
+        run: dart test src/shared src/domain src/api src/api_client
+
+      - name: Server integration tests (real PostgreSQL)
+        run: dart test apps/server
+
+      - name: Public website tests
+        run: dart test apps/public_web
+
+      - name: Shared package tests (JavaScript)
+        run: dart test -p chrome src/shared src/domain
+
+      - name: Shared package tests (WebAssembly)
+        run: dart test -p chrome -c dart2wasm src/shared src/domain
+
+      - name: Compile the public website server
+        run: |
+          mkdir -p build
+          dart compile exe apps/public_web/lib/main.dart -o build/public_web
+
+  flutter:
+    name: Flutter apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos apps/mobile apps/backoffice
+
+      - name: Mobile tests
+        working-directory: apps/mobile
+        run: flutter test
+
+      - name: Backoffice tests
+        working-directory: apps/backoffice
+        run: flutter test

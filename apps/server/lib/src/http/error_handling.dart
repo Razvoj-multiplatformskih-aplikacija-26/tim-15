@@ -6,8 +6,7 @@ import 'package:scoreboard_api/scoreboard_api.dart';
 
 import 'package:server/src/http/server_api_exception.dart';
 
-/// Thrown when the same idempotency key is reused with a different request
-/// body. The server rejects the request instead of applying a second effect.
+
 class IdempotencyMismatchException implements Exception {
   const IdempotencyMismatchException();
 }

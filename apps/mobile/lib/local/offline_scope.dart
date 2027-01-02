@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'offline_repository.dart';
 
-/// Exposes the offline stack to the widget tree so screens can show
-/// connection status, last synchronization time and pending operations.
+
 class OfflineScope extends InheritedWidget {
   const OfflineScope({
     super.key,

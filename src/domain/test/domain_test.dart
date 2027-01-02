@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:domain/domain.dart';
 import 'package:test/test.dart';
@@ -51,6 +51,7 @@ class ScriptedAuthRepository implements AuthRepository {
   User? nextUser;
   String? nextError;
   bool loggedOut = false;
+  bool accountDeleted = false;
 
   @override
   Future<User> login(String username, String password) async {
@@ -66,6 +67,29 @@ class ScriptedAuthRepository implements AuthRepository {
 
   @override
   Future<User?> getSession() async => nextUser;
+
+  @override
+  Future<void> deleteAccount() async {
+    final error = nextError;
+    if (error != null) throw AuthException(error);
+    accountDeleted = true;
+  }
+}
+
+
+final class _FailingAuthRepository implements AuthRepository {
+  @override
+  Future<User> login(String username, String password) async =>
+      throw StateError('unreachable');
+
+  @override
+  Future<void> logout() async => throw StateError('unreachable');
+
+  @override
+  Future<User?> getSession() async => throw StateError('unreachable');
+
+  @override
+  Future<void> deleteAccount() async => throw StateError('unreachable');
 }
 
 void main() {
@@ -150,6 +174,46 @@ void main() {
     expect(repo.loggedOut, isTrue);
   });
 
+  test('AuthBloc deletes the account and returns to logged out', () async {
+    final repo = ScriptedAuthRepository();
+    final bloc = AuthBloc(repo);
+    final states = <AuthState>[];
+    final subscription = bloc.stream.listen(states.add);
+    bloc.add(const AuthDeleteAccount());
+    await pump();
+    await subscription.cancel();
+    expect(states, [isA<AuthDeleteLoading>(), isA<AuthLoggedOut>()]);
+    expect(repo.accountDeleted, isTrue);
+    expect((bloc.state as AuthLoggedOut).message, 'Your account has been deleted.');
+  });
+
+  test('AuthBloc reports account deletion failures', () async {
+    final repo = ScriptedAuthRepository()
+      ..nextError = 'Only administrators can do this.';
+    final bloc = AuthBloc(repo);
+    final states = <AuthState>[];
+    final subscription = bloc.stream.listen(states.add);
+    bloc.add(const AuthDeleteAccount());
+    await pump();
+    await subscription.cancel();
+    expect(states, [isA<AuthDeleteLoading>(), isA<AuthDeleteError>()]);
+    expect(repo.accountDeleted, isFalse);
+    expect((bloc.state as AuthDeleteError).message,
+        'Only administrators can do this.');
+  });
+
+  test('AuthBloc reports unexpected account deletion failures', () async {
+    final bloc = AuthBloc(_FailingAuthRepository());
+    final states = <AuthState>[];
+    final subscription = bloc.stream.listen(states.add);
+    bloc.add(const AuthDeleteAccount());
+    await pump();
+    await subscription.cancel();
+    expect(states, [isA<AuthDeleteLoading>(), isA<AuthDeleteError>()]);
+    expect((bloc.state as AuthDeleteError).message,
+        'The account could not be deleted. Please try again.');
+  });
+
   group('rules', () {
     test('validateScoreValue rejects out of range values', () {
       expect(
@@ -208,7 +272,7 @@ void main() {
       expect(states.last, isA<GamesLoaded>());
       expect((states.last as GamesLoaded).games, hasLength(1));
 
-      // A cache update is reflected without a new event.
+
       repository.games = [
         _game(1, 'Tetris'),
         _game(2, 'Chess'),
@@ -277,7 +341,7 @@ Score _score(
   return score;
 }
 
-/// Minimal [Repository] that is also a [ScoreboardCache] driven by hand.
+
 class _OfflineStubRepository implements Repository, ScoreboardCache {
   final _games = StreamController<List<Game>>.broadcast();
   final _leaderboardUpdates =
@@ -288,8 +352,7 @@ class _OfflineStubRepository implements Repository, ScoreboardCache {
   final gameSubjects = <int, Game>{};
   final leaderboards = <int, List<Score>>{};
 
-  /// Test-side helper mirroring a catalog cache write. The cache state is
-  /// updated synchronously; the reactive emission follows on a microtask.
+
   set games(List<Game> value) {
     _latestGames = value;
     for (final game in value) {
@@ -298,7 +361,7 @@ class _OfflineStubRepository implements Repository, ScoreboardCache {
     scheduleMicrotask(() => _games.add(value));
   }
 
-  /// Test-side helper mirroring a leaderboard cache write.
+
   void pushLeaderboard(int gameId, List<Score> scores) {
     leaderboards[gameId] = scores;
     _leaderboardUpdates.add(MapEntry(gameId, scores));
